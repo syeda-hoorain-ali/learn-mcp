@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "target": "es2024",
+    "module": "es2022",
+    "moduleResolution": "bundler",
+    "lib": ["es2024"],
+    "types": ["./worker-configuration.d.ts", "node"],
+    "strict": true,
+    // TypeScript only checks types here. Wrangler bundles the code with esbuild.
+    "noEmit": true,
+    // esbuild compiles one file at a time, so every file must be safe to compile alone.
+    "isolatedModules": true,
+    // Don't type-check the .d.ts files that dependencies ship.
+    "skipLibCheck": true
+  },
+  "include": ["src", "test", "vitest.config.ts", "worker-configuration.d.ts"]
+}
