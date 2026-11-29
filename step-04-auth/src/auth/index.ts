@@ -28,11 +28,16 @@ export function createAuth() {
       isClientUrlAllowed: (url) => isAllowedClientUrl(new URL(url), allowedHosts),
       companiesOf,
       createPersonalCompany: async (userId): Promise<void> => {
+        // Named after the person, so two companies can be told apart.
+        const user = await env.AUTH_DB.prepare('SELECT "name" FROM "user" WHERE "id" = ?')
+          .bind(userId)
+          .first<{ name: string }>();
+        const name = user?.name ? `${user.name}'s company` : "Personal company";
         try {
           await auth.api.createOrganization({
             // The slug is unique, so two sign-ins at the same moment can't make
             // two personal companies.
-            body: { name: "Personal company", slug: `personal-${userId}`, userId },
+            body: { name, slug: `personal-${userId}`, userId },
           });
         } catch (error) {
           // Fine if the other sign-in created it first. Anything else is real.

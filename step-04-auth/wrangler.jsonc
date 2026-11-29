@@ -6,6 +6,8 @@
   // The day this step was created, in UTC. From 2026-08-04, Node.js
   // compatibility is on by default, so no nodejs_compat flag is needed.
   "compatibility_date": "2026-11-28",
+  // Keeps request logs and errors in the Cloudflare dashboard, to debug sign-in.
+  "observability": { "enabled": true },
   "vars": {
     // The public address of this Worker. Sign-in links and token checks are
     // built from it. For local development, .dev.vars overrides it.
@@ -14,17 +16,16 @@
     "CIMD_ALLOWED_HOSTS": "claude.ai,chatgpt.com"
   },
   // Notes live in Workers KV, which every copy of the Worker can read. This step
-  // gets its own namespace. Local development needs no id. Before the first
-  // deploy, run this and add the id it prints to the binding:
-  //   npx wrangler kv namespace create learn-mcp-step-04-notes
-  "kv_namespaces": [{ "binding": "NOTES" }],
+  // has its own namespace. Its id is an address, not a secret.
+  // Created with: npx wrangler kv namespace create learn-mcp-step-04-notes
+  "kv_namespaces": [{ "binding": "NOTES", "id": "63b3a25b0e3d4cc5a718a4f61eefe6f4" }],
   // D1 holds only sign-in data: users, sessions, companies and OAuth clients.
-  // Before the first deploy, run this and add the database_id it prints:
-  //   npx wrangler d1 create learn-mcp-step-04-auth
+  // Created with: npx wrangler d1 create learn-mcp-step-04-auth
   "d1_databases": [
     {
       "binding": "AUTH_DB",
       "database_name": "learn-mcp-step-04-auth",
+      "database_id": "2f66d4a5-9b15-4b11-b24d-4c7fd1c254fd",
       "migrations_dir": "migrations"
     }
   ]
