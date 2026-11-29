@@ -1,0 +1,77 @@
+import { requireMcpAuth } from "@better-auth/mcp";
+import { oauthProviderAuthServerMetadata } from "@better-auth/oauth-provider";
+import type { AuthInfo } from "@modelcontextprotocol/server";
+import { createMcpHandler } from "agents/mcp/server";
+import { createAuth, resourceUrl } from "./auth";
+import { renderPage } from "./pages";
+import { createServer, tenantFrom } from "./server";
+import { resolveTenant } from "./tenant";
+
+// Created once, when the Worker starts. It holds only the factory. The caller's
+// identity arrives with each request, in authInfo.
+const mcpHandler = createMcpHandler(({ authInfo }) => createServer(tenantFrom(authInfo)));
+
+function handleMcp(request: Request, env: Env): Promise<Response> {
+  // requireMcpAuth checks the token's signature, issuer, audience and expiry.
+  // Without a valid one it answers 401 and says where to sign in.
+  const guarded = requireMcpAuth(
+    createAuth(),
+    async (verified, claims) => {
+      const tenant = await resolveTenant(env.AUTH_DB, claims);
+      if (!tenant) {
+        return Response.json(
+          {
+            jsonrpc: "2.0",
+            id: null,
+            error: {
+              code: -32001,
+              message:
+                "You are not a member of the company this connection is for. Disconnect and connect again.",
+            },
+          },
+          { status: 403 },
+        );
+      }
+      const authInfo: AuthInfo = {
+        token: verified.headers.get("authorization")?.split(" ")[1] ?? "",
+        clientId: String(claims.azp),
+        scopes: typeof claims.scope === "string" ? claims.scope.split(" ") : [],
+        expiresAt: claims.exp,
+        extra: { tenant },
+      };
+      return mcpHandler.fetch(verified, { authInfo });
+    },
+    { resource: resourceUrl() },
+  );
+  return guarded(request);
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    const { pathname } = new URL(request.url);
+
+    if (pathname === "/mcp") {
+      // A browser's CORS preflight carries no token. The handler only answers it.
+      if (request.method === "OPTIONS") return mcpHandler(request, env, ctx);
+      return handleMcp(request, env);
+    }
+
+    // Discovery: how a client finds out where and how to sign in.
+    if (pathname === "/.well-known/oauth-authorization-server/api/auth") {
+      return oauthProviderAuthServerMetadata(createAuth())(request);
+    }
+    // Sign-in, OAuth and company endpoints, plus the resource metadata.
+    if (
+      pathname.startsWith("/api/auth/") ||
+      pathname.startsWith("/.well-known/oauth-protected-resource")
+    ) {
+      return createAuth().handler(request);
+    }
+
+    if (request.method === "GET") {
+      const page = renderPage(pathname);
+      if (page) return page;
+    }
+    return new Response("Not Found", { status: 404 });
+  },
+} satisfies ExportedHandler<Env>;

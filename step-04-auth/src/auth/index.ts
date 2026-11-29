@@ -1,0 +1,45 @@
+import { betterAuth } from "better-auth";
+import { env } from "cloudflare:workers";
+import { createClientMetadataFetch, isAllowedClientUrl } from "./client-fetch";
+import { authOptions } from "./options";
+
+export const resourceUrl = () => `${env.BASE_URL}/mcp`;
+
+async function companiesOf(userId: string): Promise<string[]> {
+  const { results } = await env.AUTH_DB.prepare(
+    'SELECT "organizationId" FROM "member" WHERE "userId" = ? ORDER BY "createdAt", "id"',
+  )
+    .bind(userId)
+    .all<{ organizationId: string }>();
+  return results.map((row) => row.organizationId);
+}
+
+// Built for each request. It is only configuration, and creating it per request
+// means no unfinished database work is ever shared between two requests.
+export function createAuth() {
+  const allowedHosts = new Set(env.CIMD_ALLOWED_HOSTS.split(",").map((h) => h.trim()));
+
+  const auth = betterAuth(
+    authOptions({
+      database: env.AUTH_DB,
+      baseURL: env.BASE_URL,
+      secret: env.BETTER_AUTH_SECRET,
+      fetchClientMetadata: createClientMetadataFetch(allowedHosts),
+      isClientUrlAllowed: (url) => isAllowedClientUrl(new URL(url), allowedHosts),
+      companiesOf,
+      createPersonalCompany: async (userId): Promise<void> => {
+        try {
+          await auth.api.createOrganization({
+            // The slug is unique, so two sign-ins at the same moment can't make
+            // two personal companies.
+            body: { name: "Personal company", slug: `personal-${userId}`, userId },
+          });
+        } catch (error) {
+          // Fine if the other sign-in created it first. Anything else is real.
+          if ((await companiesOf(userId)).length === 0) throw error;
+        }
+      },
+    }),
+  );
+  return auth;
+}
