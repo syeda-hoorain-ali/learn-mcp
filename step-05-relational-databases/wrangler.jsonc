@@ -1,0 +1,29 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Each step deploys as its own Worker, so earlier steps stay live.
+  "name": "learn-mcp-step-05",
+  "main": "src/index.ts",
+  // The day this step was created, in UTC. From 2026-08-04, Node.js
+  // compatibility is on by default, so no nodejs_compat flag is needed.
+  "compatibility_date": "2026-12-01",
+  // Keeps request logs and errors in the Cloudflare dashboard, to debug sign-in.
+  "observability": { "enabled": true },
+  "vars": {
+    // The public address of this Worker. Sign-in links and token checks are
+    // built from it. For local development, .dev.vars overrides it.
+    "BASE_URL": "https://learn-mcp-step-05.syeda-hoorain-ali.workers.dev",
+    // The only hosts we fetch a client's metadata document from.
+    "CIMD_ALLOWED_HOSTS": "claude.ai,chatgpt.com"
+  },
+  // Sales data lives in Neon. Its connection string is the secret DATABASE_URL.
+  // D1 holds only sign-in data: users, sessions, companies and OAuth clients.
+  // Created with: npx wrangler d1 create learn-mcp-step-05-auth
+  "d1_databases": [
+    {
+      "binding": "AUTH_DB",
+      "database_name": "learn-mcp-step-05-auth",
+      "database_id": "7db308e1-1235-41ee-9c5b-ac2873d9604c",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

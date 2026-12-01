@@ -1,0 +1,15 @@
+# Copy this file to .dev.vars for local development. Never commit .dev.vars.
+
+# A long random value that signs cookies and encrypts keys. Make one with:
+#   node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+BETTER_AUTH_SECRET=replace-with-a-long-random-value
+
+# Overrides the deployed address while you run the Worker locally.
+BASE_URL=http://localhost:8787
+
+# Neon, owner role: the direct (not pooled) connection string of your step-05 branch.
+# Only the scripts on your computer use it, to run migrations.
+DATABASE_OWNER_URL=postgresql://neondb_owner:password@ep-example.region.aws.neon.tech/neondb?sslmode=require
+
+# Neon, read-only role, used by the Worker. `npm run neon:reader` writes this.
+DATABASE_URL=postgresql://app_reader:password@ep-example.region.aws.neon.tech/neondb?sslmode=require
