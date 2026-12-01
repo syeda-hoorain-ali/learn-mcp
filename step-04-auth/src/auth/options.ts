@@ -2,6 +2,7 @@
 // generates the database schema can load it with plain Node.
 import { cimd } from "@better-auth/cimd";
 import { mcp } from "@better-auth/mcp";
+import { sso } from "@better-auth/sso";
 import type { BetterAuthOptions } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { jwt, organization } from "better-auth/plugins";
@@ -19,6 +20,8 @@ export interface AuthConfig {
   /** The ids of the companies a user belongs to, oldest membership first. */
   companiesOf: (userId: string) => Promise<string[]>;
   createPersonalCompany: (userId: string) => Promise<void>;
+  /** The web origins of the identity providers that companies sign in with. */
+  ssoOrigins: () => Promise<string[]>;
 }
 
 export function authOptions(config: AuthConfig) {
@@ -58,6 +61,14 @@ export function authOptions(config: AuthConfig) {
         if (ctx.request && company && !COMPANY_PATHS.has(ctx.path)) {
           throw new APIError("NOT_FOUND");
         }
+        // Whoever registers an identity provider decides who can sign in, and
+        // every user is the admin of a company. So nobody registers one over the
+        // web: the server's owner does it with scripts/add-sso.mjs. Only the
+        // provider's return address stays open. SAML is switched off with it.
+        const sso = ctx.path.startsWith("/sso/");
+        if (ctx.request && sso && !ctx.path.startsWith("/sso/callback")) {
+          throw new APIError("NOT_FOUND");
+        }
       }),
       // set-active answers with the whole company, member list included.
       after: createAuthMiddleware(async (ctx) => {
@@ -66,6 +77,9 @@ export function authOptions(config: AuthConfig) {
         return ctx.json({ ok: true });
       }),
     },
+
+    // The server only calls an identity provider whose origin is listed here.
+    trustedOrigins: () => config.ssoOrigins(),
 
     databaseHooks: {
       session: {
@@ -92,6 +106,13 @@ export function authOptions(config: AuthConfig) {
         // Users can't create extra companies; the server makes the personal one.
         allowUserToCreateOrganization: false,
         creatorRole: "admin",
+      }),
+
+      // Single sign-on with a company's own identity provider (OIDC). It proves
+      // who someone is. What they may do still comes from our member table.
+      sso({
+        // Someone signing in through a company's provider joins that company.
+        organizationProvisioning: { defaultRole: "member" },
       }),
 
       // Turns Better Auth into the OAuth server for this MCP server.

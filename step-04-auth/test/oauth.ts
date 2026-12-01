@@ -20,12 +20,18 @@ export class Browser {
   // A different address per person, so one test user can't rate-limit another.
   private ip = `203.0.${Math.floor(Math.random() * 250)}.${++counter % 250}`;
 
-  async fetch(path: string, body?: unknown): Promise<Response> {
+  // Following a link, as when an identity provider sends the person back.
+  navigate(path: string): Promise<Response> {
+    return this.fetch(path, undefined, { accept: "text/html", "sec-fetch-mode": "navigate" });
+  }
+
+  async fetch(path: string, body?: unknown, extra: Record<string, string> = {}): Promise<Response> {
     const headers: Record<string, string> = {
       accept: "application/json",
       origin: BASE,
       "cf-connecting-ip": this.ip,
       cookie: [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; "),
+      ...extra,
     };
     if (body) headers["content-type"] = "application/json";
     const response = await call(path, {

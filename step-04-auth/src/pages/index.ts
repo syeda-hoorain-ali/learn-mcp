@@ -96,6 +96,7 @@ const PAGES: Record<string, Page> = {
       <p class="hint" id="password-hint" hidden>Use 10 characters or more.</p>
     </div>
     <button id="submit">Sign in</button>
+    <button type="button" class="quiet" id="company">Sign in with your company</button>
   </form>`,
       `<span id="switch-text">No account yet?</span>
      <button type="button" class="text" id="switch">Create one</button>`,
@@ -116,12 +117,29 @@ $("switch").addEventListener("click", () => {
     : "Use your email to open your notes.";
   $("name-field").hidden = !creating;
   $("password-hint").hidden = !creating;
+  $("company").hidden = creating;
   $("password").autocomplete = creating ? "new-password" : "current-password";
   if (creating) $("password").minLength = 10; else $("password").removeAttribute("minlength");
   $("submit").textContent = creating ? "Create account" : "Sign in";
   $("switch-text").textContent = creating ? "Have an account?" : "No account yet?";
   $("switch").textContent = creating ? "Sign in" : "Create one";
   message.textContent = "";
+});
+if (new URLSearchParams(location.search).has("error")) {
+  message.textContent = "Company sign-in didn't finish. Start the connection again from your AI app.";
+}
+// Company sign-in needs only the email address: its domain picks the provider.
+$("company").addEventListener("click", () => {
+  if (!$("email").reportValidity() || !$("email").value) {
+    message.textContent = "Enter your work email first.";
+    return;
+  }
+  run($("company"), async () => follow(await api("/sign-in/sso", {
+    email: $("email").value,
+    callbackURL: "/sign-in",
+    errorCallbackURL: "/sign-in",
+    oauth_query: query || undefined,
+  })));
 });
 $("form").addEventListener("submit", (event) => {
   event.preventDefault();

@@ -14,6 +14,28 @@ async function companiesOf(userId: string): Promise<string[]> {
   return results.map((row) => row.organizationId);
 }
 
+// Read from the providers the server's owner registered.
+async function ssoOrigins(): Promise<string[]> {
+  const { results } = await env.AUTH_DB.prepare('SELECT "oidcConfig" FROM "ssoProvider"').all<{
+    oidcConfig: string | null;
+  }>();
+  const endpoints = [
+    "issuer",
+    "discoveryEndpoint",
+    "authorizationEndpoint",
+    "tokenEndpoint",
+    "jwksEndpoint",
+    "userInfoEndpoint",
+  ];
+  const origins = results.flatMap(({ oidcConfig }) => {
+    const config = JSON.parse(oidcConfig ?? "{}") as Record<string, unknown>;
+    return endpoints.flatMap((key) =>
+      typeof config[key] === "string" ? [new URL(config[key]).origin] : [],
+    );
+  });
+  return [...new Set(origins)];
+}
+
 // Built for each request. It is only configuration, and creating it per request
 // means no unfinished database work is ever shared between two requests.
 export function createAuth() {
@@ -27,6 +49,7 @@ export function createAuth() {
       fetchClientMetadata: createClientMetadataFetch(allowedHosts),
       isClientUrlAllowed: (url) => isAllowedClientUrl(new URL(url), allowedHosts),
       companiesOf,
+      ssoOrigins,
       createPersonalCompany: async (userId): Promise<void> => {
         // Named after the person, so two companies can be told apart.
         const user = await env.AUTH_DB.prepare('SELECT "name" FROM "user" WHERE "id" = ?')

@@ -14,7 +14,8 @@
     "auth:schema": "node scripts/generate-auth-schema.mjs",
     "db:migrate:local": "wrangler d1 migrations apply AUTH_DB --local",
     "db:migrate": "wrangler d1 migrations apply AUTH_DB --remote",
-    "member:add": "node scripts/add-member.mjs"
+    "member:add": "node scripts/add-member.mjs",
+    "sso:add": "node scripts/add-sso.mjs"
   },
   "dependencies": {
     "@better-auth/cimd": "1.7.29",
