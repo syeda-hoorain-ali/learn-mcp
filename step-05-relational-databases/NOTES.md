@@ -128,3 +128,11 @@ After signing up, give your company the sample sales with `npm run sales:seed --
 npm test
 npm run typecheck
 ```
+
+## Reflection
+
+- **What I learned:** the three normal forms, which are about storing each fact only once.
+- **What was hard, and how I got past it:** I knew databases but not normal forms. Seeing Sunrise Mart end up with two cities in the spreadsheet made it clear.
+- **What I will learn next on my own:** how to import a client's messy spreadsheet safely: checking each row, rejecting the bad ones with a reason, and asking the client when two facts conflict, like Sunrise Mart's two cities.
+
+
