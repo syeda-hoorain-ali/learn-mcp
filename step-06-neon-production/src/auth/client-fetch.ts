@@ -13,7 +13,9 @@ export function createClientMetadataFetch(allowedHosts: ReadonlySet<string>) {
 
     // A redirect could lead away from an allowed host, so don't follow any.
     const response = await fetch(url, { ...init, redirect: "manual" });
-    if (response.status >= 300 && response.status < 400) {
+    // 304 is not a redirect: it answers "your saved copy is still right", and
+    // Better Auth handles it. Refusing it broke sign-in once the copy got old.
+    if (response.status >= 300 && response.status < 400 && response.status !== 304) {
       throw new Error("Refused a redirect while fetching client metadata");
     }
     return response;

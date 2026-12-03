@@ -158,4 +158,23 @@ describe("client metadata downloads", () => {
   ])("refuses %s", async (url) => {
     await expect(fetchMetadata(url)).rejects.toThrow("Refused");
   });
+
+  async function answering(status: number) {
+    const spy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(null, { status, headers: { location: "https://evil.example/" } }));
+    try {
+      return await fetchMetadata("https://claude.ai/client.json");
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  it.each([301, 302, 303, 307, 308])("refuses a %i redirect", async (status) => {
+    await expect(answering(status)).rejects.toThrow("Refused a redirect");
+  });
+
+  it("passes on 304, which says the saved copy is still right", async () => {
+    expect((await answering(304)).status).toBe(304);
+  });
 });
