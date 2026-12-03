@@ -1,0 +1,309 @@
+// Acts as one company and tries every way across to another. A test passes only
+// if the attempt fails.
+import { env } from "cloudflare:workers";
+import { beforeAll, describe, expect, it } from "vitest";
+import { inCompany } from "../../src/db";
+import { resolveTenant } from "../../src/tenant";
+import { databaseFor, directory, SHARED } from "../../src/tenancy/router";
+import { QUESTION_NAMES } from "../../src/sales/questions";
+import { COMPARISON_NAMES } from "../../src/sales/compare";
+import { callTool, rpc, send } from "../client";
+import { addMember, connect, signUp, type User } from "../oauth";
+import { createWorld, secretsOf, sent, type Company } from "./world";
+
+let alpha: Company;
+let beta: Company;
+let corp: Company;
+beforeAll(async () => {
+  ({ alpha, beta, corp } = await createWorld());
+}, 90_000);
+
+const companies = () => [alpha, beta, corp];
+const others = (me: Company) => companies().filter((c) => c !== me);
+
+const READS: [string, Record<string, unknown>][] = [
+  ["describe_schema", {}],
+  ...QUESTION_NAMES.map((question) => ["answer_business_question", { question }] as [string, Record<string, unknown>]),
+  ...COMPARISON_NAMES.map((question) => ["compare_designs", { question }] as [string, Record<string, unknown>]),
+  ["list_orders", { limit: 50 }],
+  ["get_sales_summary", { group_by: "customer" }],
+  ["list_company_members", {}],
+  ["list_my_companies", {}],
+  ["get_company_settings", {}],
+];
+
+/** The companies named in transactions, and the databases reached, since `from`. */
+function reached(from: number) {
+  const calls = sent.slice(from);
+  return {
+    companies: new Set(calls.filter((c) => c.sql.includes("set_config")).map((c) => c.values?.[0])),
+    // Without the tier lookup, which every request makes in the shared database.
+    data: new Set(calls.filter((c) => !/set_config|BEGIN|COMMIT|public\.tenants/.test(c.sql)).map((c) => c.database)),
+  };
+}
+
+describe("every read tool", { timeout: 60_000 }, () => {
+  it.each([0, 1, 2])("shows company %i only its own data, from its own database", async (index) => {
+    const me = companies()[index]!;
+    const from = sent.length;
+    const answers: string[] = [];
+    for (const [name, args] of READS) {
+      const result = await callTool(name, args, me.token);
+      expect(result.isError, `${name}: ${result.content[0]?.text}`).toBeFalsy();
+      answers.push(JSON.stringify(result));
+    }
+    const all = answers.join("\n");
+    expect(all).toContain(`${me.name} Secret Buyer`);
+    for (const other of others(me)) {
+      expect(all).not.toMatch(secretsOf(other));
+      expect(all).not.toContain(other.owner.email);
+    }
+    expect([...reached(from).companies]).toEqual([me.orgId]);
+    expect([...reached(from).data]).toEqual([me.database]);
+  });
+});
+
+describe("guessing another company's records", () => {
+  it.each([1, 2])("finds none of company %i's orders or customers", async (index) => {
+    const target = companies()[index]!;
+    const byName = await callTool("list_orders", { customer: `${target.name} Secret Buyer` }, alpha.token);
+    expect(JSON.stringify(byName)).not.toContain(`SO-${target.name.toUpperCase()}-1`);
+
+    const order = await callTool(
+      "create_order",
+      { customer: `${target.name} Secret Buyer`, items: [{ product: "A4 Paper Ream", quantity: 1 }] },
+      alpha.token,
+    );
+    const missing = await callTool(
+      "create_order",
+      { customer: "Nowhere Mart", items: [{ product: "A4 Paper Ream", quantity: 1 }] },
+      alpha.token,
+    );
+    expect(order.isError).toBe(true);
+    // Indistinguishable from a customer that doesn't exist.
+    expect(order.content[0]?.text.replace(`${target.name} Secret Buyer`, "Nowhere Mart")).toBe(
+      missing.content[0]?.text,
+    );
+  });
+
+  it("can't hand a forged page cursor to another company", async () => {
+    const cursor = btoa("2027-12-31/900");
+    const result = await callTool("list_orders", { cursor }, alpha.token);
+    for (const other of others(alpha)) expect(JSON.stringify(result)).not.toMatch(secretsOf(other));
+  });
+});
+
+describe("a tool argument that names another company", { timeout: 30_000 }, () => {
+  it.each([
+    ...READS,
+    ["create_order", { customer: "Nowhere Mart", items: [{ product: "x", quantity: 1 }] }],
+    ["update_company_settings", { currency: "USD" }],
+    ["invite_member", { email: "someone@example.com" }],
+    ["remove_member", { email: "someone@example.com" }],
+  ] as [string, Record<string, unknown>][])("changes nothing about whom %s serves", async (name, args) => {
+    const from = sent.length;
+    const result = await callTool(name, { ...args, org_id: corp.orgId, user_id: corp.owner.userId }, alpha.token);
+    expect(JSON.stringify(result)).not.toMatch(secretsOf(corp));
+    expect(reached(from).companies).not.toContain(corp.orgId);
+    expect(reached(from).data).not.toContain("enterprise");
+  });
+
+  it("is not offered by any tool", async () => {
+    const { result } = await rpc("tools/list", {}, alpha.token);
+    for (const tool of result.tools) {
+      const inputs = Object.keys(tool.inputSchema.properties ?? {});
+      expect(inputs.filter((i) => /org|company|user|tenant/i.test(i)), tool.name).toEqual([]);
+    }
+  });
+});
+
+describe("resources and prompts", () => {
+  it("offer nothing, so no URI reaches another company", async () => {
+    for (const method of ["resources/list", "resources/templates/list", "prompts/list"]) {
+      const reply = await rpc(method, {}, alpha.token);
+      const listed = reply.result?.resources ?? reply.result?.resourceTemplates ?? reply.result?.prompts ?? [];
+      expect(listed, method).toEqual([]);
+    }
+    for (const uri of [`note://org:${corp.orgId}/1`, `org:${beta.orgId}:settings`]) {
+      const reply = await rpc("resources/read", { uri }, alpha.token);
+      expect(reply.error, uri).toBeDefined();
+    }
+  });
+});
+
+describe("a query with its WHERE clause removed", () => {
+  it.each([0, 1, 2])("still shows company %i only its own rows", async (index) => {
+    const me = companies()[index]!;
+    const claims = { sub: me.owner.userId, org_id: me.orgId };
+    const tenant = (await resolveTenant(env, claims))!;
+    const rows = await databaseFor(env, tenant)((query) =>
+      query("SELECT org_id, name, email, city FROM customers"),
+    );
+    expect(new Set(rows.map((r) => r.org_id))).toEqual(new Set([me.orgId]));
+  });
+
+  it.each(["shared", "enterprise"] as const)("shows nothing in the %s database with no company set", async (name) => {
+    const binding = name === "shared" ? env.HYPERDRIVE : env.HYPERDRIVE_ENTERPRISE;
+    const { withDatabase } = await import("../../src/db");
+    for (const table of ["customers", "orders", "company_settings", "tenants"]) {
+      expect(await withDatabase(binding.connectionString, (q) => q(`SELECT 1 FROM ${table}`))).toEqual([]);
+    }
+  });
+
+  it("keeps the two databases' rows in separate places", async () => {
+    // Even naming Corp inside the shared database finds nothing there.
+    const { withDatabase } = await import("../../src/db");
+    const rows = await withDatabase(env.HYPERDRIVE.connectionString, (query) =>
+      inCompany(query, corp.orgId, (q) => q("SELECT 1 FROM orders")),
+    );
+    expect(rows).toEqual([]);
+  });
+});
+
+describe("the tenant router", () => {
+  it("can't be moved by the Worker", async () => {
+    const write = databaseFor(env, { ...SHARED, orgId: alpha.orgId })((query) =>
+      query("INSERT INTO tenants VALUES ($1, 'enterprise', 'HYPERDRIVE_ENTERPRISE')", [alpha.orgId]),
+    );
+    await expect(write).rejects.toThrow("permission denied");
+    expect(await directory.placementOf(env, alpha.orgId)).toEqual(SHARED);
+  });
+
+  it("refuses an unknown binding instead of falling back to the shared database", () => {
+    const run = databaseFor(env, { tier: "enterprise", database: "HYPERDRIVE_NOPE", orgId: corp.orgId });
+    expect(() => run(async () => null)).toThrow("No database binding");
+  });
+});
+
+describe("KV keys", () => {
+  it("keep each company's cached settings under its own name", async () => {
+    await callTool("update_company_settings", { currency: "USD" }, corp.token);
+    await callTool("get_company_settings", {}, corp.token);
+    const mine = await callTool("get_company_settings", {}, alpha.token);
+    expect(mine.structuredContent.currency).toBe("PKR");
+
+    const keys = (await env.SETTINGS.list()).keys.map((k) => k.name);
+    expect(keys.length).toBeGreaterThan(0);
+    for (const key of keys) {
+      expect(companies().map((c) => `org:${c.orgId}:settings`)).toContain(key);
+    }
+  });
+
+  it("are cleared by an update, so the new value shows at once", async () => {
+    await callTool("get_company_settings", {}, beta.token);
+    await callTool("update_company_settings", { sales_threshold: 5 }, beta.token);
+    const after = await callTool("get_company_settings", {}, beta.token);
+    expect(after.structuredContent).toMatchObject({ sales_threshold: 5, currency: "PKR" });
+  });
+});
+
+describe("switching to another company", () => {
+  it("is refused for a company the user doesn't belong to", async () => {
+    for (const other of others(alpha)) {
+      const response = await alpha.owner.browser.fetch("/api/auth/organization/set-active", {
+        organizationId: other.orgId,
+      });
+      expect(response.ok).toBe(false);
+    }
+  });
+
+  it("happens only by connecting again, and each token keeps its one company", async () => {
+    const both = await signUp("consultant");
+    await addMember(both.userId, alpha.orgId);
+    await addMember(both.userId, corp.orgId);
+    const first = await connect(both, alpha.orgId);
+    const second = await connect(both, corp.orgId);
+    expect([first.claims.org_id, second.claims.org_id]).toEqual([alpha.orgId, corp.orgId]);
+
+    const a = JSON.stringify(await callTool("list_orders", { limit: 50 }, first.token));
+    const c = JSON.stringify(await callTool("list_orders", { limit: 50 }, second.token));
+    expect(a).toMatch(secretsOf(alpha));
+    expect(a).not.toMatch(secretsOf(corp));
+    expect(c).toMatch(secretsOf(corp));
+    expect(c).not.toMatch(secretsOf(alpha));
+
+    const mine = await callTool("list_my_companies", {}, first.token);
+    expect(mine.structuredContent.companies).toHaveLength(3);
+    expect(mine.content[0]?.text).toContain("connect again");
+  });
+});
+
+async function setVerified(user: User) {
+  await env.AUTH_DB.prepare('UPDATE "user" SET "emailVerified" = 1 WHERE "id" = ?').bind(user.userId).run();
+}
+const accept = (user: User, invitationId: string) =>
+  user.browser.fetch("/api/auth/organization/accept-invitation", { invitationId });
+
+describe("a company's life", { timeout: 30_000 }, () => {
+  it("only lets the invited, verified person accept, and removes them at once", async () => {
+    const guest = await signUp("guest");
+    const thief = await signUp("thief");
+    const invited = await callTool("invite_member", { email: guest.email.toUpperCase() }, corp.token);
+    expect(invited.isError, invited.content[0]?.text).toBeFalsy();
+    const id = new URL(invited.structuredContent.link).searchParams.get("id")!;
+
+    // Not yet verified.
+    expect((await accept(guest, id)).ok).toBe(false);
+    // Verified, but someone else.
+    await setVerified(thief);
+    expect((await accept(thief, id)).ok).toBe(false);
+    await setVerified(guest);
+    const joined = await accept(guest, id);
+    expect(joined.ok, await joined.clone().text()).toBe(true);
+
+    const { token } = await connect(guest, corp.orgId);
+    expect((await callTool("list_orders", {}, token)).isError).toBeFalsy();
+
+    // A member may read, but not manage.
+    for (const [name, args] of [
+      ["update_company_settings", { currency: "EUR" }],
+      ["invite_member", { email: thief.email }],
+      ["remove_member", { email: corp.owner.email }],
+      ["list_company_members", {}],
+    ] as const) {
+      const refused = await callTool(name, args, token);
+      expect(refused.content[0]?.text, name).toContain("403");
+    }
+
+    const removed = await callTool("remove_member", { email: guest.email }, corp.token);
+    expect(removed.structuredContent.result).toBe("removed");
+    const from = sent.length;
+    expect((await send("tools/list", {}, token)).status).toBe(403);
+    expect(sent.slice(from)).toEqual([]);
+  });
+
+  it("takes an admin's powers away on the next call after a demotion", async () => {
+    const deputy = await signUp("deputy");
+    await addMember(deputy.userId, beta.orgId, "admin");
+    const { token } = await connect(deputy, beta.orgId);
+    expect((await callTool("update_company_settings", { currency: "AED" }, token)).isError).toBeFalsy();
+    await env.AUTH_DB.prepare('UPDATE "member" SET "role" = \'member\' WHERE "userId" = ? AND "organizationId" = ?')
+      .bind(deputy.userId, beta.orgId)
+      .run();
+    const refused = await callTool("update_company_settings", { currency: "USD" }, token);
+    expect(refused.content[0]?.text).toContain("403");
+  });
+
+  it("can't remove another company's people, its founder or yourself", async () => {
+    const across = await callTool("remove_member", { email: corp.owner.email }, alpha.token);
+    expect(across.isError).toBe(true);
+    expect((await send("tools/list", {}, corp.token)).status).toBe(200);
+
+    const second = await signUp("second");
+    await addMember(second.userId, alpha.orgId, "admin");
+    const { token } = await connect(second, alpha.orgId);
+    expect((await callTool("remove_member", { email: alpha.owner.email }, token)).content[0]?.text).toContain("can't be removed");
+    expect((await callTool("remove_member", { email: second.email }, token)).content[0]?.text).toContain("yourself");
+  });
+
+  it("keeps the plugin's own member endpoints closed to the web", async () => {
+    for (const path of ["invite-member", "remove-member", "update-member-role"]) {
+      const response = await alpha.owner.browser.fetch(`/api/auth/organization/${path}`, {
+        organizationId: corp.orgId,
+        email: "x@example.com",
+        role: "admin",
+      });
+      expect(response.status, path).toBe(404);
+    }
+  });
+});

@@ -1,0 +1,45 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Each step deploys as its own Worker, so earlier steps stay live.
+  "name": "learn-mcp-step-07",
+  "main": "src/index.ts",
+  // The day this step was created, in UTC. From 2026-08-04, Node.js
+  // compatibility is on by default, so no nodejs_compat flag is needed.
+  "compatibility_date": "2026-12-03",
+  // Keeps request logs and errors in the Cloudflare dashboard, to debug sign-in.
+  "observability": { "enabled": true },
+  "vars": {
+    // The public address of this Worker. Sign-in links and token checks are
+    // built from it. For local development, .dev.vars overrides it.
+    "BASE_URL": "https://learn-mcp-step-07.syeda-hoorain-ali.workers.dev",
+    // The only hosts we fetch a client's metadata document from.
+    "CIMD_ALLOWED_HOSTS": "claude.ai,chatgpt.com"
+  },
+  // Sales data lives in Neon, reached through Hyperdrive, which pools connections.
+  // Hyperdrive holds the connector role's password, so the Worker has no database
+  // secret. Query caching is off. Made with: npm run neon:hyperdrive
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "448b4ec44dc1425f86fb8c35d46bd9cc"
+    },
+    // The enterprise company's own database.
+    {
+      "binding": "HYPERDRIVE_ENTERPRISE",
+      "id": "b22493b4472947949f72ef9089c60410"
+    }
+  ],
+  // Each company's settings, cached under org:<orgId>:settings.
+  // Created with: npx wrangler kv namespace create learn-mcp-step-07-settings
+  "kv_namespaces": [{ "binding": "SETTINGS", "id": "e95c675624454d138426ac5638218b16" }],
+  // D1 holds only sign-in data: users, sessions, companies and OAuth clients.
+  // Created with: npx wrangler d1 create learn-mcp-step-07-auth
+  "d1_databases": [
+    {
+      "binding": "AUTH_DB",
+      "database_name": "learn-mcp-step-07-auth",
+      "database_id": "7b3353de-209e-4f57-a05b-da60e3b7f4c1",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

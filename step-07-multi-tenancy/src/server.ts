@@ -1,0 +1,43 @@
+import { McpServer, type AuthInfo } from "@modelcontextprotocol/server";
+import { env } from "cloudflare:workers";
+import { createAuth } from "./auth";
+import type { Tenant } from "./tenant";
+import { databaseFor } from "./tenancy/router";
+import { registerCompanyTools } from "./tools/company";
+import { registerListCompanyMembers } from "./tools/list-company-members";
+import { registerOrderTools } from "./tools/orders";
+import { registerSalesTools } from "./tools/sales";
+
+/** The tenant that index.ts verified for this request. */
+export function tenantFrom(authInfo: AuthInfo | undefined): Tenant {
+  const tenant = authInfo?.extra?.tenant as Tenant | undefined;
+  // Fail closed: a request that skipped the check gets no server at all.
+  if (!tenant) throw new Error("No verified tenant for this request");
+  return tenant;
+}
+
+// The factory: a fresh server for each request, built for one user in one
+// company. Nothing is kept between calls.
+export function createServer(tenant: Tenant): McpServer {
+  const server = new McpServer({ name: "learn-mcp-step-07", version: "0.1.0" });
+
+  // The router picks the company's database. A connection opens only when a tool
+  // runs, and every query runs in this company's transaction.
+  const database = databaseFor(env, tenant);
+  registerSalesTools(server, database, tenant);
+  registerOrderTools(server, database, tenant);
+  registerCompanyTools(
+    server,
+    {
+      authDb: env.AUTH_DB,
+      adapter: async () => (await createAuth().$context).adapter,
+      settings: { tenant, database, cache: env.SETTINGS },
+      baseURL: env.BASE_URL,
+    },
+    tenant,
+  );
+  // Sign-in data lives in D1.
+  registerListCompanyMembers(server, env.AUTH_DB, tenant);
+
+  return server;
+}
