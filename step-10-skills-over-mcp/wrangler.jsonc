@@ -1,0 +1,51 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Each step deploys as its own Worker, so earlier steps stay live.
+  "name": "learn-mcp-step-10",
+  "main": "src/index.ts",
+  // The day this step was created, in UTC. From 2026-08-04, Node.js
+  // compatibility is on by default, so no nodejs_compat flag is needed.
+  "compatibility_date": "2026-12-03",
+  // Builds the screens before `wrangler dev` and `wrangler deploy` bundle them.
+  "build": { "command": "node scripts/build-widgets.mjs", "watch_dir": "widgets/src" },
+  // Bundles a skill's SKILL.md as text.
+  "rules": [{ "type": "Text", "globs": ["**/*.md"], "fallthrough": true }],
+  // Keeps request logs and errors in the Cloudflare dashboard, to debug sign-in.
+  "observability": { "enabled": true },
+  "vars": {
+    // The public address of this Worker. Sign-in links and token checks are
+    // built from it. For local development, .dev.vars overrides it.
+    "BASE_URL": "https://learn-mcp-step-10.syeda-hoorain-ali.workers.dev",
+    // The only hosts we fetch a client's metadata document from.
+    "CIMD_ALLOWED_HOSTS": "claude.ai,chatgpt.com"
+  },
+  // Workers AI turns passages and questions into embeddings.
+  "ai": { "binding": "AI" },
+  // Sales data lives in Neon, reached through Hyperdrive, which pools connections.
+  // Hyperdrive holds the connector role's password, so the Worker has no database
+  // secret. Query caching is off. Made with: npm run neon:hyperdrive
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "750de04efc9a41e9aaefb9fbc525a256"
+    },
+    // The enterprise company's own database.
+    {
+      "binding": "HYPERDRIVE_ENTERPRISE",
+      "id": "319dafb8a7124814978472c809bb2ff0"
+    }
+  ],
+  // Each company's settings, cached under org:<orgId>:settings.
+  // Created with: npx wrangler kv namespace create learn-mcp-step-10-settings
+  "kv_namespaces": [{ "binding": "SETTINGS", "id": "bca099e805154fa1b6235e421a904329" }],
+  // D1 holds only sign-in data: users, sessions, companies and OAuth clients.
+  // Created with: npx wrangler d1 create learn-mcp-step-10-auth
+  "d1_databases": [
+    {
+      "binding": "AUTH_DB",
+      "database_name": "learn-mcp-step-10-auth",
+      "database_id": "76ae6752-7c99-4f66-b32c-d4728767b93e",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

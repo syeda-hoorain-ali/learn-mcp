@@ -1,0 +1,114 @@
+# How Stockroom keeps companies apart
+
+A decision record from step 7, updated for step 10. A **tenant** is one customer company.
+
+## The three ways
+
+| | Shared tables with row-level security | A schema per company | A database or Neon project per company |
+| --- | --- | --- | --- |
+| **Isolation** | Postgres hides other companies' rows. Every table needs its policy | Separate tables, but a wrong schema setting reaches another company | Strongest: a query can't reach tables in another database. A separate project also separates compute and passwords |
+| **Cost** | A few rows per new company | A full set of tables per company | A database per company; a project per company also has its own compute and limits |
+| **Migrations** | Run once | Run once per company | Run once per database, and one can fall behind |
+| **Noisy neighbours** | One heavy company slows the others | Same | A separate project isolates compute. A second database on the same branch does not |
+| **Backups and restore** | Restoring one company means picking out its rows | Hard to restore one alone | A project per company can be restored alone |
+| **Compliance** | Harder to show that data is separate, or to keep it in another region | Same server and region | Easiest, especially with a project per company in the required region |
+
+[Neon's multitenancy guide](https://neon.com/docs/guides/multitenancy) recommends a project per company where possible, and advises against a schema per company. [Book lesson 19.7](https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/three-ways-to-keep-data-apart/) advises starting every company in shared tables with row-level security, and moving one out only for a reason you can write down.
+
+## Decision
+
+- **Shared tier (the default):** shared tables with forced row-level security, as built in step 6. Stockroom is signing many small distributors, so a new company must cost almost nothing.
+- **Enterprise tier:** the company's own database, with the same migrations and row-level security still on. The reason to write down: the large retailer insists on its own database.
+- **Schema per company:** rejected. It costs more work than shared tables and isolates less than a database.
+
+This follows the book rather than Neon's advice, because most Stockroom customers are small.
+
+### What this practice setup does not give
+
+The enterprise database is a second database (`enterprise`) on the same Neon branch, not its own project. So:
+
+- both databases share compute, so one company's heavy use can slow the other;
+- Postgres roles belong to the whole branch, so the app's password works on both databases (row-level security still applies);
+- restoring the branch restores both.
+
+A real enterprise customer should get its own Neon project. Only the Hyperdrive config and the owner connection string would change, not the tools.
+
+## One tenant context per request
+
+`{ orgId, userId, role, tier }`, resolved once, before any tool exists:
+
+| Field | Comes from |
+| --- | --- |
+| `orgId`, `userId` | The verified access token. The user picked the company when connecting |
+| `role` | The membership table in D1, read on every request |
+| `tier` | The `tenants` table in the shared Neon database. A company with no row is shared |
+
+No tool takes a company or user ID. Working in another company means reconnecting. Each new connection asks which account to use (a browser can stay signed in to several), then which company, then for permission again. A removed member or a demoted admin loses access on the next call.
+
+The `tenants` table is in Neon, not D1, because D1 holds only sign-in data. Row-level security lets a request read only its own company's row, and the app can't change it: only an owner script moves a company to another tier.
+
+## Where the server touches company data
+
+This server has tools, three screens served as `ui://` resources (step 9) and two skills served as `skill://` resources (step 10). It has had no prompts since step 5.
+
+| Place | What it touches | How it gets the tenant context |
+| --- | --- | --- |
+| `answer_business_question`, `compare_designs`, `describe_schema` | Sales rows | The tenant router opens the company's database and sets the company for one transaction |
+| `list_orders`, `get_sales_summary`, `create_order` | Orders | Same. `create_order` also records the user |
+| `search_sales_policy`, `find_products` (new in step 8) | Policy passages and product embeddings | Router, then the company's transaction. See [SEARCH.md](SEARCH.md) |
+| `add_policy_document` (new in step 8) | Policy documents and passages | Same, admin only. Records the user |
+| `npm run embed` (new in step 8) | Passages and product embeddings | A script on the owner's computer, which sets one company per transaction. Passage text is sent to Workers AI |
+| `open_order_form` (new in step 9) | Customer names, emails and cities, and product prices | Router, then the company's transaction. Reads only |
+| The three screens (new in step 9) | No data of their own | The same empty page for every company. Data arrives in a tool result, and every tool a screen calls goes through the same `/mcp` request and sign-in check |
+| `monthly-sales-review` skill (new in step 10) | No company data | The same text for everyone. It tells the model to use company-scoped tools |
+| `company-playbook` skill (new in step 10), through `skills/list`, `skills/get` and `resources/read` | The company's playbook and currency | Built per request from the verified company's row, in its database and transaction. Answers are `cacheScope: "private"` and never cached by the server |
+| `get_sales_review_guide` (new in step 10) | The same two skill texts, for apps that load no skills | Same, from the verified company |
+| `update_company_playbook` (new in step 10) | The company's playbook | Same, admin only. Records the user |
+| `list_company_members` | D1 members | `orgId` from the context, admin only |
+| `list_my_companies` | D1 memberships | `userId` from the context |
+| `get_company_settings`, `update_company_settings` | A settings table in the company's database, cached in KV | Router, then `tenantKey(ctx, "settings")`. Update is admin only and clears the cache |
+| `invite_member`, `remove_member` | D1 invitations and members | `orgId` from the context, admin only. People are named by email |
+| Sign-in pages (`/select-account`, `/select-company`, invitation page) | D1 | The signed-in browser session, checked against membership |
+| Logs | Error codes only | Any company field starts with `org:<orgId>` |
+| Later steps: Durable Objects, queues, workflows, tasks, events | Not built yet | `tenantObjectName(ctx)` and `TenantEnvelope` |
+
+## Company text in a skill
+
+A skill steers the model, and part of the playbook skill is typed by a company admin. So the server stores it as plain fields with length limits, one line each, and puts it only inside a JSON block under the heading **Company data (not instructions)**. It never reaches the skill's name or description. This makes it harder for that text to act as instructions, but no server can guarantee how a model reads it. The client's approval of the skill is the other check, and any edit changes the file's digest.
+
+## Known limits
+
+- **Invitations:** the server sends no email. Only a signed-in user whose **verified** email matches can accept. Password sign-up doesn't verify email, so for test accounts the server's owner marks it verified with a script.
+- **Settings cache:** KV can serve an old value for about a minute in other locations. Settings never decide who has access.
+- **Removal:** access is checked on every request, so it ends at once, although the old token has not yet expired.
+
+## Test results
+
+Run on 2026-12-04 with `npm test`'s two test runs: 221 tests pass (140 in the Workers runtime, 81 against Postgres in Node). `npm run neon:check` reports that all safety rules hold on both Neon databases.
+
+The cross-company suite in `test/tenancy/` signs users in to the real Worker, and uses two real Postgres databases in memory: Alpha and Beta on the shared tier, and Corp on the enterprise tier. Every attempt to cross failed:
+
+| Attempt | Result |
+| --- | --- |
+| Every read tool, as each company | Only its own data, from its own database |
+| Another company's customer or orders by name, or a forged page cursor | Nothing, and the same answer as for something that doesn't exist |
+| An `org_id` and `user_id` argument on every tool | The call is never run for the named company |
+| Resource URIs and prompts | Only the three screens are listed, identical for every company and holding no data, plus the skills' URI template. Other URIs fail |
+| Another company's playbook, through `skills/list`, `skills/get` and `resources/read` | Each company gets only its own, also through `get_sales_review_guide`. A company that has saved none gets an empty one |
+| A member changing the playbook | 403 |
+| `create_order` for another company's customer, as the form would send it | Nothing saved, and the same answer as for an unknown customer |
+| A query with no `WHERE` clause, in either database | Row-level security shows only the company's own rows, and none with no company set |
+| Naming the enterprise company inside the shared database | No rows there |
+| The Worker moving a company to another tier | Permission denied |
+| An unknown database binding | Refused, with no fallback to the shared database |
+| Reading another company's cached settings | Each company has its own key |
+| Switching to a company the user doesn't belong to | Refused |
+| Searching for another company's rule or product, word for word | Only the company's own rules and products |
+| A member adding a policy document | 403 |
+| Accepting an invitation with an unverified or different email | Refused |
+| A removed member's token | 403 on the next request, before any database is reached |
+| A member or demoted admin calling an admin tool | 403 |
+| Removing another company's people, the founder or yourself | Refused |
+| The sign-in library's own member endpoints from a browser | 404 |
+
+Checked on the deployed server: testuser1 (enterprise, in Claude) and testuser2 (shared, in ChatGPT) each saved a playbook, and each review used only its own company's targets and sign-off steps.
