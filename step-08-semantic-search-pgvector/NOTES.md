@@ -1,5 +1,7 @@
 **Live MCP URL:** https://learn-mcp-step-08.syeda-hoorain-ali.workers.dev/mcp
 
+**Project defence video:** https://youtu.be/iDNi1td2LQA
+
 # Step 08 notes
 
 ## In my words
@@ -36,10 +38,13 @@ testuser1 owns an enterprise company and used Claude. testuser2 owns a shared co
 | `claude-4.png` | Claude | The new policy is searched and cited |
 | `chatgpt.png` | ChatGPT | The same questions get the other company's rules: no return for opened items, 5% limit |
 | `chatgpt-2.png` | ChatGPT | Annual leave not covered, bubble wrap found, nothing for vaccines |
+| `chatgpt-3.png` | ChatGPT | After the rule was tightened: 5% at most, and the owner can't approve more |
 
 ## What the question set doesn't check
 
 It checks which rules come back, not what the model then says. In `chatgpt.png` the right rules were returned, but the answer suggests the owner's approval would allow 15% for a new customer. The rules limit a new customer to 5%, and don't say approval changes that. A person still has to read answers that matter.
+
+I then added "No approval can raise this." to the distributor's discount rule and loaded it again. ChatGPT now answers that even the owner can't approve more (`chatgpt-3.png`), and the question set still scores 10 of 10 and 2 of 2.
 
 ## Run it locally
 
@@ -67,3 +72,10 @@ npm test                 # includes the question set, with the test embedder
 npm run typecheck
 npm run eval:retrieval   # the question set with the real model
 ```
+
+## Reflection
+
+- **What I learned:** finding the right rule isn't enough. The AI can still read it wrongly, so I have to check the answers too.
+- **What was hard, and how I got past it:** ChatGPT suggested the owner could approve 15% for a new customer. The search was right but my rule was unclear, so I added "No approval can raise this" and tested again.
+- **What I will learn next on my own:** combining search by meaning with exact word search, for things like product codes.
+
