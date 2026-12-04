@@ -1,0 +1,22 @@
+# Copy this file to .dev.vars for local development. Never commit .dev.vars.
+
+# A long random value that signs cookies and encrypts keys. Make one with:
+#   node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+BETTER_AUTH_SECRET=replace-with-a-long-random-value
+
+# Overrides the deployed address while you run the Worker locally.
+BASE_URL=http://localhost:8787
+
+# Neon, owner role: the direct (not pooled) connection string of your step-12
+# branch. Only the scripts on your computer use it, to run migrations. The
+# scripts reach the enterprise database by changing the database name in it.
+DATABASE_OWNER_URL=postgresql://neondb_owner:password@ep-example.region.aws.neon.tech/neondb?sslmode=require
+
+# The Worker's own connection isn't here. `npm run neon:connector` writes it to
+# .env for local development, and Hyperdrive holds it for the deployed Worker.
+
+# Workers AI API token, only for `npm run embed` on your computer. Wrangler does
+# not read this name, so it is never used for deploys.
+WORKERS_AI_API_TOKEN=replace-with-your-workers-ai-token
+# Your Cloudflare account ID, from `npx wrangler whoami`.
+WORKERS_AI_ACCOUNT_ID=replace-with-your-account-id
