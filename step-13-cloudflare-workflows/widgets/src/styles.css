@@ -1,0 +1,175 @@
+/* Stockroom's look, as on the sign-in pages: warm greys, with brown for the
+   logo, the main button, bars and focus. */
+:root {
+  color-scheme: light;
+  --card: #ffffff; --ink: #1c1917; --soft: #5f5953; --line: #e7e3df; --field: #d9d3cd;
+  --hover: #f4f2ef; --accent: #7a4b2f; --accent-hover: #633b24; --on-accent: #ffffff;
+  --ring: rgb(122 75 47 / .18); --error: #b42318; --error-bg: #fef3f2;
+}
+/* The chat app's theme wins. The device's setting is used until it sends one. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --card: #1a1817; --ink: #f5f3f1; --soft: #aaa29b; --line: #2d2a27; --field: #3d3834;
+  --hover: #24211f; --accent: #cc9e7c; --accent-hover: #dbb396; --on-accent: #1c1410;
+  --ring: rgb(204 158 124 / .25); --error: #fca59b; --error-bg: #2c1a18;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --card: #1a1817; --ink: #f5f3f1; --soft: #aaa29b; --line: #2d2a27; --field: #3d3834;
+    --hover: #24211f; --accent: #cc9e7c; --accent-hover: #dbb396; --on-accent: #1c1410;
+    --ring: rgb(204 158 124 / .25); --error: #fca59b; --error-bg: #2c1a18;
+  }
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+/* The chat app grows the frame to fit, a moment after the content grows. Hiding
+   the page's scrollbar stops it flashing in between. The page can still scroll. */
+html { scrollbar-width: none; }
+html::-webkit-scrollbar { display: none; }
+body {
+  background: var(--card); color: var(--ink); padding: 16px;
+  font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+header { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.logo {
+  display: inline-flex; flex: none; align-items: center; justify-content: center; width: 32px; height: 32px;
+  border-radius: 9px; background: var(--accent); color: var(--on-accent);
+}
+.logo svg { width: 19px; height: 19px; }
+h1 { font-size: 16px; font-weight: 650; letter-spacing: -.01em; }
+h2 { font-size: 14px; font-weight: 600; }
+.lead, .hint { color: var(--soft); font-size: 12.5px; }
+.note { padding: 12px; border-radius: 8px; background: var(--hover); white-space: pre-line; overflow-wrap: anywhere; }
+.note.error { background: var(--error-bg); color: var(--error); }
+.stack { display: grid; gap: 12px; }
+
+/* Wide tables scroll sideways inside their own box. */
+.scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { padding: 8px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+th { background: var(--hover); color: var(--soft); font-size: 12px; font-weight: 600; white-space: nowrap; }
+tbody tr:last-child > * { border-bottom: 0; }
+tbody th { background: none; color: var(--ink); font-weight: 500; font-size: 13px; }
+.end { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.nowrap { white-space: nowrap; }
+.bar-cell { width: 45%; min-width: 90px; vertical-align: middle; }
+.bar { display: block; width: 100%; height: 12px; }
+.bar rect { fill: var(--accent); }
+
+button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px;
+  padding: 0 16px; border: 1px solid var(--accent); border-radius: 8px; background: var(--accent);
+  color: var(--on-accent); font: inherit; font-weight: 550; cursor: pointer;
+}
+button:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:disabled { opacity: .55; cursor: default; }
+button.quiet { background: var(--card); border-color: var(--field); color: var(--ink); }
+button.quiet:hover { background: var(--hover); border-color: var(--field); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.tabs button { min-height: 32px; padding: 0 12px; font-size: 13px; }
+.totals { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.totals div { padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.totals dt { color: var(--soft); font-size: 12px; }
+.totals dd { font-size: 16px; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
+label, .field { display: grid; gap: 4px; font-size: 13px; font-weight: 550; min-width: 0; }
+input {
+  width: 100%; height: 40px; padding: 0 10px; border: 1px solid var(--field); border-radius: 8px;
+  background: var(--card); color: var(--ink); font: inherit;
+}
+input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--ring); }
+/* The dropdown. */
+.select { position: relative; font-weight: 400; font-size: 14px; }
+button.trigger, button.trigger:hover {
+  justify-content: space-between; width: 100%; padding: 0 10px; border-color: var(--field);
+  background: var(--card); color: var(--ink); font-weight: 400;
+}
+button.trigger:hover { background: var(--hover); }
+button.trigger:focus-visible, button.trigger[aria-expanded="true"] {
+  outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--ring);
+}
+.select svg { width: 15px; height: 15px; flex: none; color: var(--soft); }
+.value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.value.empty, .detail { color: var(--soft); }
+.popup {
+  position: absolute; z-index: 10; top: calc(100% + 4px); left: 0; right: 0; padding: 4px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: 0 4px 6px rgb(0 0 0 / .07), 0 10px 20px rgb(0 0 0 / .1);
+}
+.popup input.search {
+  height: 36px; margin-bottom: 4px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0;
+  box-shadow: none;
+}
+.popup ul { position: relative; max-height: 204px; overflow-y: auto; list-style: none; outline: none; scrollbar-width: thin; }
+.popup li { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 8px; border-radius: 6px; cursor: pointer; }
+.popup li.active { background: var(--hover); }
+.popup .value { flex: 1; }
+.popup .detail { font-size: 12.5px; white-space: nowrap; }
+.tick { display: inline-flex; width: 15px; flex: none; }
+.popup .tick svg { color: var(--accent); }
+.nothing { padding: 8px; color: var(--soft); font-size: 13px; }
+
+/* The orders table keeps its columns readable and scrolls sideways when the chat
+   is narrow. The order number stays in view while it does. */
+.orders { min-width: 580px; }
+.orders .who { min-width: 120px; }
+.orders .items { min-width: 180px; }
+.orders tr > :first-child { position: sticky; left: 0; z-index: 1; box-shadow: 1px 0 0 var(--line); }
+.orders thead tr > :first-child { background: var(--hover); }
+.orders tbody tr > :first-child { background: var(--card); }
+.scroll { scrollbar-width: thin; scrollbar-color: var(--field) transparent; }
+.scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Column headings that sort. */
+button.sort, button.sort:hover {
+  min-height: 0; gap: 4px; margin: -3px -6px; padding: 3px 6px; border: 0; border-radius: 6px;
+  background: none; color: inherit; font-size: inherit; font-weight: inherit;
+}
+button.sort:hover { background: var(--line); color: var(--ink); }
+button.sort svg { width: 13px; height: 13px; opacity: .5; }
+button.sort svg.on { opacity: 1; color: var(--accent); }
+th[aria-sort="ascending"], th[aria-sort="descending"] { color: var(--ink); }
+
+.line { display: grid; grid-template-columns: minmax(0, 1fr) 84px auto; gap: 8px; align-items: end; }
+button.remove svg { width: 16px; height: 16px; }
+
+/* Phones. The frame is as wide as the chat, so these follow the chat's width. */
+@media (max-width: 480px) {
+  body { padding: 12px; }
+
+  /* Product on its own row, so its list is full width. Quantity and bin below. */
+  .line { grid-template-columns: minmax(0, 1fr) auto; }
+  .line > .field, .line > label:last-child { grid-column: 1 / -1; }
+  .line + .line { padding-top: 12px; border-top: 1px solid var(--line); }
+  button.remove { width: 40px; padding: 0; }
+  button.remove span { display: none; }
+  .actions > button { flex: 1 1 100%; }
+
+  th, td { padding: 8px 6px; }
+  .totals { gap: 6px; }
+  .totals div { padding: 8px; }
+  .totals dd { font-size: 13.5px; }
+
+  /* Each bar gets the full width, under its name and value. */
+  table.chart, .chart thead, .chart tbody { display: block; }
+  .chart thead tr { display: flex; justify-content: space-between; background: var(--hover); border-bottom: 1px solid var(--line); }
+  .chart thead th { border: 0; padding: 8px 10px; }
+  .chart thead th:nth-child(2) { display: none; }
+  .chart tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  .chart tbody tr:last-child { border-bottom: 0; }
+  .chart tbody tr > * { padding: 0; border: 0; }
+  .chart .bar-cell { grid-column: 1 / -1; grid-row: 2; width: auto; }
+  .chart td.end { grid-column: 2; grid-row: 1; }
+}
+
+/* Fingers need bigger targets, and phones zoom in on fields with small text. */
+@media (pointer: coarse) {
+  input, button.trigger { height: 44px; font-size: 16px; }
+  button { min-height: 44px; }
+  .tabs button { min-height: 38px; }
+  button.sort, button.sort:hover { min-height: 32px; }
+  .popup li { min-height: 44px; }
+  button.remove { width: 44px; }
+}

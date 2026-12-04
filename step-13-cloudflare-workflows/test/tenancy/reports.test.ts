@@ -1,0 +1,224 @@
+// Sales reports through the real server and the real Workflow engine, with real
+// Postgres: starting, waiting for approval, publishing, retries and refusals.
+import { introspectWorkflow } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { APPROVER_NOT_ADMIN, NOT_APPROVED, STARTER_GONE } from "../../src/reports/workflow";
+import { callTool } from "../client";
+import { addMember, connect, signUp, type User } from "../oauth";
+import { asOwner, createWorld, secretsOf, type Company } from "./world";
+
+let alpha: Company;
+let beta: Company;
+let corp: Company;
+let year: number;
+
+async function owned<R>(c: Company, run: (db: ReturnType<typeof asOwner>) => Promise<R>): Promise<R> {
+  const db = asOwner(c.database);
+  await db.exec("BEGIN");
+  await db.rows("SELECT set_config('app.tenant_id', $1, true)", [c.orgId]);
+  const result = await run(db);
+  await db.exec("COMMIT");
+  return result;
+}
+
+beforeAll(async () => {
+  ({ alpha, beta, corp } = await createWorld());
+  // The year with the most orders, so the report reads more than one page if any does.
+  year = await owned(alpha, async (db) => {
+    const [found] = await db.rows(
+      `SELECT extract(year FROM order_date)::int AS year FROM orders WHERE org_id = $1
+       GROUP BY 1 ORDER BY count(*) DESC LIMIT 1`,
+      [alpha.orgId],
+    );
+    return Number(found!.year);
+  });
+}, 90_000);
+afterEach(() => vi.mocked(env.SALES_REPORT.get).mockRestore?.());
+
+async function start(token: string, about = year) {
+  const result = await callTool("start_sales_report", { year: about }, token);
+  expect(result.isError, result.content[0]?.text).toBeFalsy();
+  return result.structuredContent.run_id as string;
+}
+const look = async (id: string, token: string) =>
+  (await callTool("get_report_status", { run_id: id }, token)).structuredContent.report;
+const until = (id: string, token: string, status: string) =>
+  vi.waitFor(
+    async () => {
+      const found = await look(id, token);
+      expect(found?.status).toBe(status);
+      return found;
+    },
+    { timeout: 30_000, interval: 200 },
+  );
+const approve = (id: string, token: string) => callTool("approve_report", { run_id: id }, token);
+
+async function colleague(c: Company, role: "admin" | "member"): Promise<{ user: User; token: string }> {
+  const user = await signUp("colleague");
+  await addMember(user.userId, c.orgId, role);
+  const { token } = await connect(user, c.orgId);
+  return { user, token };
+}
+const remove = (userId: string, c: Company) =>
+  env.AUTH_DB.prepare('DELETE FROM "member" WHERE "userId" = ? AND "organizationId" = ?').bind(userId, c.orgId).run();
+const demote = (userId: string, c: Company) =>
+  env.AUTH_DB.prepare(`UPDATE "member" SET "role" = 'member' WHERE "userId" = ? AND "organizationId" = ?`)
+    .bind(userId, c.orgId)
+    .run();
+
+/** Runs something after approve_report has sent its event but before the run sees it. */
+function betweenApprovalAndPublish(change: () => Promise<unknown>) {
+  const get = env.SALES_REPORT.get.bind(env.SALES_REPORT);
+  vi.spyOn(env.SALES_REPORT, "get").mockImplementation(async (id) => {
+    const run = await get(id);
+    return {
+      id,
+      status: () => run.status(),
+      sendEvent: async (event: { type: string; payload: unknown }) => {
+        await change();
+        await run.sendEvent(event);
+      },
+    } as unknown as WorkflowInstance;
+  });
+}
+
+describe("a sales report", { timeout: 60_000 }, () => {
+  it("is built in the background, waits for approval, then is published", async () => {
+    const id = await start(alpha.token);
+    const waiting = await until(id, alpha.token, "awaiting_approval");
+    const expected = await owned(alpha, async (db) => {
+      const [found] = await db.rows(
+        `SELECT count(DISTINCT o.order_id)::int AS orders, sum(i.quantity)::int AS units,
+                sum(i.quantity * i.unit_price)::float8 AS revenue
+         FROM orders o JOIN order_items i USING (org_id, order_id)
+         WHERE o.org_id = $1 AND extract(year FROM o.order_date) = $2`,
+        [alpha.orgId, year],
+      );
+      return found!;
+    });
+    expect(waiting.summary).toMatchObject({ year, orders: expected.orders, units: expected.units });
+    expect(waiting.summary.revenue).toBeCloseTo(Number(expected.revenue), 2);
+    expect(waiting.summary.top_products.length).toBeGreaterThan(0);
+
+    expect((await approve(id, alpha.token)).isError).toBeFalsy();
+    await until(id, alpha.token, "published");
+    const again = await approve(id, alpha.token);
+    expect(again.content[0]?.text).toContain("Nothing was approved");
+  });
+
+  it("can be started by a member, but approved only by an admin", async () => {
+    const clerk = await colleague(alpha, "member");
+    const theirs = await start(clerk.token);
+    await until(theirs, clerk.token, "awaiting_approval");
+    expect((await approve(theirs, clerk.token)).content[0]?.text).toContain("403 Forbidden");
+
+    // A member sees only their own, an admin sees both.
+    const owners = await start(alpha.token);
+    expect(await look(owners, clerk.token)).toBeNull();
+    expect(await look(theirs, alpha.token)).toMatchObject({ started_by_you: false });
+    await until(owners, alpha.token, "awaiting_approval");
+  });
+});
+
+describe("tenant isolation of reports", { timeout: 60_000 }, () => {
+  it("lets no other company see or approve a run", async () => {
+    const id = await start(alpha.token);
+    await until(id, alpha.token, "awaiting_approval");
+    for (const token of [beta.token, corp.token]) {
+      for (const result of [
+        await callTool("get_report_status", { run_id: id }, token),
+        await approve(id, token),
+      ]) {
+        expect(result.content[0]?.text).toContain("no report with that id");
+        expect(JSON.stringify(result)).not.toMatch(secretsOf(alpha));
+      }
+    }
+    expect(await look(id, alpha.token)).toMatchObject({ status: "awaiting_approval" });
+  });
+
+  it("keeps an enterprise company's report in its own database", async () => {
+    const id = await start(corp.token);
+    await until(id, corp.token, "awaiting_approval");
+    const count = async (c: Company) =>
+      owned(c, async (db) => (await db.rows("SELECT 1 FROM reports WHERE report_id = $1::uuid", [id])).length);
+    expect(await count(corp)).toBe(1);
+    expect(await count({ ...corp, database: "shared" })).toBe(0);
+  });
+
+  it("writes nothing for a run whose parameters claim someone else's report", async () => {
+    const id = await start(alpha.token);
+    await until(id, alpha.token, "awaiting_approval");
+    await using runs = await introspectWorkflow(env.SALES_REPORT);
+    await runs.modifyAll((m) => m.disableRetryDelays());
+    await env.SALES_REPORT.create({
+      id: crypto.randomUUID(),
+      params: { orgId: beta.orgId, userId: beta.owner.userId, requestId: "forged", reportId: id, year },
+    });
+    const [forged] = await runs.get();
+    await forged!.waitForStatus("errored");
+    expect(await look(id, alpha.token)).toMatchObject({ status: "awaiting_approval" });
+    expect(await look(id, beta.token)).toBeNull();
+  });
+});
+
+describe("authority at run time", { timeout: 60_000 }, () => {
+  it.each([
+    ["demoted", demote],
+    ["removed", remove],
+  ])("does not publish when the approver is %s between approval and publish", async (_what, change) => {
+    const boss = await colleague(alpha, "admin");
+    const id = await start(alpha.token);
+    await until(id, alpha.token, "awaiting_approval");
+    betweenApprovalAndPublish(() => change(boss.user.userId, alpha));
+    expect((await approve(id, boss.token)).isError).toBeFalsy();
+    expect(await until(id, alpha.token, "refused")).toMatchObject({ reason: APPROVER_NOT_ADMIN, summary: null });
+  });
+
+  it("does not publish when the starter has left the company", async () => {
+    const clerk = await colleague(alpha, "member");
+    const id = await start(clerk.token);
+    await until(id, alpha.token, "awaiting_approval");
+    await remove(clerk.user.userId, alpha);
+    await approve(id, alpha.token);
+    expect(await until(id, alpha.token, "refused")).toMatchObject({ reason: STARTER_GONE });
+  });
+});
+
+describe("failures", { timeout: 60_000 }, () => {
+  it("retries a failed step and carries on", async () => {
+    await using runs = await introspectWorkflow(env.SALES_REPORT);
+    await runs.modifyAll(async (m) => {
+      await m.disableRetryDelays();
+      await m.mockStepError({ name: "read page 1" }, new Error("lost connection"), 2);
+    });
+    const id = await start(alpha.token);
+    await until(id, alpha.token, "awaiting_approval");
+  });
+
+  it("marks the report failed, saying where, when a step never works", async () => {
+    await using runs = await introspectWorkflow(env.SALES_REPORT);
+    await runs.modifyAll(async (m) => {
+      await m.disableRetryDelays();
+      await m.mockStepError({ name: "save report" }, new Error("still down"));
+    });
+    const id = await start(alpha.token);
+    const found = await until(id, alpha.token, "failed");
+    expect(found.reason).toContain('"save report"');
+  });
+
+  it("expires a report nobody approves", async () => {
+    await using runs = await introspectWorkflow(env.SALES_REPORT);
+    await runs.modifyAll((m) => m.forceEventTimeout({ name: "wait for approval" }));
+    const id = await start(alpha.token);
+    expect(await until(id, alpha.token, "expired")).toMatchObject({ reason: NOT_APPROVED });
+  });
+
+  it("says so when the run couldn't be started", async () => {
+    vi.spyOn(env.SALES_REPORT, "create").mockRejectedValueOnce(new Error("Too Many Requests"));
+    const result = await callTool("start_sales_report", { year }, alpha.token);
+    expect(result.isError).toBe(true);
+    const latest = await callTool("get_report_status", {}, alpha.token);
+    expect(latest.structuredContent.report).toMatchObject({ status: "failed" });
+  });
+});
