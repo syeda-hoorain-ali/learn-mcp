@@ -1,0 +1,57 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Each step deploys as its own Worker, so earlier steps stay live.
+  "name": "learn-mcp-step-11",
+  // Steps 11 on deploy to a second Cloudflare account.
+  "account_id": "645887a380288a8852cf57a722033cf1",
+  "main": "src/index.ts",
+  // The day this step was created, in UTC. From 2026-08-04, Node.js
+  // compatibility is on by default, so no nodejs_compat flag is needed.
+  "compatibility_date": "2026-12-04",
+  // Builds the screens before `wrangler dev` and `wrangler deploy` bundle them.
+  "build": { "command": "node scripts/build-widgets.mjs", "watch_dir": "widgets/src" },
+  // Bundles a skill's SKILL.md as text.
+  "rules": [{ "type": "Text", "globs": ["**/*.md"], "fallthrough": true }],
+  // Keeps request logs and errors in the Cloudflare dashboard, to debug sign-in.
+  "observability": { "enabled": true },
+  "vars": {
+    // The public address of this Worker. Sign-in links and token checks are
+    // built from it. For local development, .dev.vars overrides it.
+    "BASE_URL": "https://learn-mcp-step-11.syeda-hoorain-ali6.workers.dev",
+    // The only hosts we fetch a client's metadata document from.
+    "CIMD_ALLOWED_HOSTS": "claude.ai,chatgpt.com"
+  },
+  // One object per user in each company, for their draft order and rate limit.
+  "durable_objects": { "bindings": [{ "name": "USER_STATE", "class_name": "UserState" }] },
+  // New classes use SQLite storage, which the free plan includes.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserState"] }],
+  // Workers AI turns passages and questions into embeddings.
+  "ai": { "binding": "AI" },
+  // Sales data lives in Neon, reached through Hyperdrive, which pools connections.
+  // Hyperdrive holds the connector role's password, so the Worker has no database
+  // secret. Query caching is off. Made with: npm run neon:hyperdrive
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "549c802afd8c43eba4e203712eee7165"
+    },
+    // The enterprise company's own database.
+    {
+      "binding": "HYPERDRIVE_ENTERPRISE",
+      "id": "d440333cb63a4cb1b940e56b9d863eb9"
+    }
+  ],
+  // Each company's settings, cached under org:<orgId>:settings.
+  // Created with: npx wrangler kv namespace create learn-mcp-step-11-settings
+  "kv_namespaces": [{ "binding": "SETTINGS", "id": "f747a44a89444c5393a9975babf285c4" }],
+  // D1 holds only sign-in data: users, sessions, companies and OAuth clients.
+  // Created with: npx wrangler d1 create learn-mcp-step-11-auth
+  "d1_databases": [
+    {
+      "binding": "AUTH_DB",
+      "database_name": "learn-mcp-step-11-auth",
+      "database_id": "f087b0c3-f726-4f01-97b5-c9ca236d5271",
+      "migrations_dir": "migrations"
+    }
+  ]
+}
