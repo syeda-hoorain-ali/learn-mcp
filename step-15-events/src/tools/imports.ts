@@ -1,0 +1,127 @@
+// Bulk import: one tool puts the rows on a queue and answers at once, and one
+// reports how far the import has got. The consumer is in src/imports.
+import type { McpServer } from "@modelcontextprotocol/server";
+import { z } from "zod";
+import { COLUMNS, MAX_CHARS, MAX_ROWS, parseCsv } from "../imports/csv";
+import { ROWS_PER_MESSAGE, type ImportMessage } from "../imports/message";
+import { createImport, importStatus, refuseImport, type ImportStatus } from "../imports/store";
+import type { Tenant } from "../tenant";
+import { tenantEnvelope } from "../tenancy/names";
+import { databaseError, forbidden, toolError } from "./results";
+import type { SalesDatabase } from "./sales";
+
+const statusSchema = z.object({
+  import: z
+    .object({
+      import_id: z.string(),
+      status: z.enum(["running", "finished", "refused"]),
+      total_rows: z.number(),
+      saved: z.number(),
+      failed: z.number(),
+      not_written: z.number(),
+      refused_reason: z.string().nullable(),
+      failures: z.array(z.object({ reason: z.string(), count: z.number(), rows: z.array(z.number()) })),
+      more_failure_reasons: z.number(),
+    })
+    .nullable(),
+});
+
+function describe(found: ImportStatus): string {
+  const { status, saved, failed, not_written: left, total_rows: total } = found;
+  return [
+    `Import ${found.import_id}: ${status}. ${saved} of ${total} rows saved as orders, ${failed} failed, ${left} not written.`,
+    ...(found.refused_reason ? [found.refused_reason] : []),
+    ...(status === "running" ? ["It is still working. Check again in a little while, not straight away."] : []),
+    ...found.failures.map(
+      (f) => `- ${f.count} row(s): ${f.reason} (row ${f.rows.join(", ")}${f.count > f.rows.length ? ", …" : ""})`,
+    ),
+    ...(found.more_failure_reasons ? [`…and ${found.more_failure_reasons} more reasons.`] : []),
+    ...(failed ? ["Row 1 is the first row under the header. To fix failed rows, import only those rows again."] : []),
+  ].join("\n");
+}
+
+export function registerImportTools(
+  server: McpServer,
+  db: SalesDatabase,
+  tenant: Tenant,
+  queue: Queue<ImportMessage>,
+): void {
+  const { orgId, userId, role } = tenant;
+
+  server.registerTool(
+    "bulk_import_orders",
+    {
+      title: "Import orders from CSV",
+      description: `Import many past orders at once from CSV text. Admins only. The first line must be exactly ${COLUMNS.join(",")}, and each row is one order of one product: the date as YYYY-MM-DD, a customer's name or email, a product's name, a whole quantity and the price paid per unit. Customers and products must already exist. Send every row exactly as the user gave it. If a row looks wrong, such as a date in another format or a zero quantity, don't change or drop it yourself: tell the user and ask what to do before calling. At most ${MAX_ROWS} rows. It answers at once with an import id and the rows are saved in the background: use get_import_status to follow it. Calling it again with the same rows saves them again, so never repeat a call that returned an id.`,
+      inputSchema: z.strictObject({
+        csv: z.string().min(1).max(MAX_CHARS).describe("The whole CSV file as text, header first."),
+      }),
+      outputSchema: z.object({ import_id: z.string(), total_rows: z.number() }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    async ({ csv }) => {
+      if (role !== "admin") return forbidden("import orders");
+      const parsed = parseCsv(csv);
+      if ("problem" in parsed) return toolError(`Nothing was imported. ${parsed.problem}`);
+      const { rows } = parsed;
+      const importId = crypto.randomUUID();
+      const envelope = tenantEnvelope(tenant);
+      try {
+        // Recorded first, so the consumer always finds the import.
+        await db((query) => createImport(query, orgId, userId, importId, rows.length));
+      } catch (error) {
+        return databaseError("start the import", error, tenant);
+      }
+      const messages: { body: ImportMessage }[] = [];
+      for (let from = 0; from < rows.length; from += ROWS_PER_MESSAGE) {
+        messages.push({ body: { ...envelope, importId, rows: rows.slice(from, from + ROWS_PER_MESSAGE) } });
+      }
+      try {
+        // At most 10 messages, so one call sends them all or none.
+        await queue.sendBatch(messages);
+      } catch (error) {
+        console.error("Could not queue an import:", (error as Error).name);
+        await db((query) =>
+          refuseImport(query, orgId, userId, importId, "Stopped: its rows couldn't be put on the queue."),
+        ).catch(() => {});
+        return toolError("Could not queue the import just now, so nothing was imported. Try again shortly.");
+      }
+      return {
+        content: [
+          {
+            type: "text" as const,
+            text: `Import ${importId} started: ${rows.length} rows are being saved in the background. Use get_import_status to see the result.`,
+          },
+        ],
+        structuredContent: { import_id: importId, total_rows: rows.length },
+      };
+    },
+  );
+
+  server.registerTool(
+    "get_import_status",
+    {
+      title: "Check a bulk import",
+      description:
+        "Show how far one of the user's own bulk imports has got: rows saved, rows failed with reasons, and whether it is finished. Without import_id, shows the user's latest import.",
+      inputSchema: z.strictObject({
+        import_id: z.uuid().optional().describe("The id bulk_import_orders returned."),
+      }),
+      outputSchema: statusSchema,
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ import_id }) => {
+      try {
+        const found = await db((query) => importStatus(query, orgId, userId, import_id));
+        const text = found
+          ? describe(found)
+          : import_id
+            ? "You have no import with that id."
+            : "You haven't started any import.";
+        return { content: [{ type: "text" as const, text }], structuredContent: { import: found } };
+      } catch (error) {
+        return databaseError("read the import", error, tenant);
+      }
+    },
+  );
+}

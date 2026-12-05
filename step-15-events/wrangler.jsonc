@@ -1,0 +1,99 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Each step deploys as its own Worker, so earlier steps stay live.
+  "name": "learn-mcp-step-15",
+  // Steps 11 on deploy to a second Cloudflare account.
+  "account_id": "645887a380288a8852cf57a722033cf1",
+  "main": "src/index.ts",
+  // The day this step was created, in UTC. From 2026-08-04, Node.js
+  // compatibility is on by default, so no nodejs_compat flag is needed.
+  "compatibility_date": "2026-12-04",
+  // Builds the screens before `wrangler dev` and `wrangler deploy` bundle them.
+  "build": { "command": "node scripts/build-widgets.mjs", "watch_dir": "widgets/src" },
+  // Bundles a skill's SKILL.md as text.
+  "rules": [{ "type": "Text", "globs": ["**/*.md"], "fallthrough": true }],
+  // Keeps request logs and errors in the Cloudflare dashboard, to debug sign-in.
+  "observability": { "enabled": true },
+  "vars": {
+    // The public address of this Worker. Sign-in links and token checks are
+    // built from it. For local development, .dev.vars overrides it.
+    "BASE_URL": "https://learn-mcp-step-15.syeda-hoorain-ali6.workers.dev",
+    // The only hosts we fetch a client's metadata document from.
+    "CIMD_ALLOWED_HOSTS": "claude.ai,chatgpt.com"
+  },
+  // One object per user in each company, for their draft order and rate limit.
+  "durable_objects": { "bindings": [{ "name": "USER_STATE", "class_name": "UserState" }] },
+  // New classes use SQLite storage, which the free plan includes.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserState"] }],
+  // Bulk imports. This Worker both sends to the queue and takes from it.
+  // Created with: npx wrangler queues create <name>
+  "queues": {
+    "producers": [
+      { "binding": "ORDER_IMPORTS", "queue": "learn-mcp-step-15-order-imports" },
+      // Events on their way from the outbox to subscribers.
+      { "binding": "EVENT_QUEUE", "queue": "learn-mcp-step-15-event-delivery" }
+    ],
+    "consumers": [
+      {
+        // Each delivery is its own message, so a slow web address delays only itself.
+        "queue": "learn-mcp-step-15-event-delivery",
+        "max_batch_size": 5,
+        "max_batch_timeout": 1,
+        // 5 retries, waiting longer each time, then it is set aside.
+        "max_retries": 5,
+        "dead_letter_queue": "learn-mcp-step-15-event-delivery-dlq"
+      },
+      {
+        "queue": "learn-mcp-step-15-order-imports",
+        // Up to 5 messages (250 rows) at a time, after waiting at most 5 seconds.
+        "max_batch_size": 5,
+        "max_batch_timeout": 5,
+        // Few consumers at once, to be gentle on the database.
+        "max_concurrency": 2,
+        // The first try and 3 more. Then the message moves to the dead-letter queue.
+        "max_retries": 3,
+        "dead_letter_queue": "learn-mcp-step-15-order-imports-dlq"
+      },
+      {
+        // Records the rows that were given up on, so their import still finishes.
+        "queue": "learn-mcp-step-15-order-imports-dlq",
+        "max_batch_size": 5,
+        "max_batch_timeout": 5,
+        "max_retries": 10
+      }
+    ]
+  },
+  // Year-end sales reports, as durable steps that wait for an admin.
+  "workflows": [
+    { "name": "learn-mcp-step-15-sales-report", "binding": "SALES_REPORT", "class_name": "GenerateSalesReport" }
+  ],
+  // Workers AI turns passages and questions into embeddings.
+  "ai": { "binding": "AI" },
+  // Sales data lives in Neon, reached through Hyperdrive, which pools connections.
+  // Hyperdrive holds the connector role's password, so the Worker has no database
+  // secret. Query caching is off. Made with: npm run neon:hyperdrive
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "626d1b5e988e47888c89d5af2717e9e4"
+    },
+    // The enterprise company's own database.
+    {
+      "binding": "HYPERDRIVE_ENTERPRISE",
+      "id": "81f6a7ed9d184260858afd9b5db3b115"
+    }
+  ],
+  // Each company's settings, cached under org:<orgId>:settings.
+  // Created with: npx wrangler kv namespace create learn-mcp-step-15-settings
+  "kv_namespaces": [{ "binding": "SETTINGS", "id": "84f90cbbcd51487e8283f15001944635" }],
+  // D1 holds only sign-in data: users, sessions, companies and OAuth clients.
+  // Created with: npx wrangler d1 create learn-mcp-step-15-auth
+  "d1_databases": [
+    {
+      "binding": "AUTH_DB",
+      "database_name": "learn-mcp-step-15-auth",
+      "database_id": "8b176f8a-aac1-4640-aa36-b07c549bacb6",
+      "migrations_dir": "migrations"
+    }
+  ]
+}
