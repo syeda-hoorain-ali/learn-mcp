@@ -1,5 +1,7 @@
 **Live MCP URL:** https://learn-mcp-step-10.syeda-hoorain-ali.workers.dev/mcp
 
+**Project defence video:** https://youtu.be/mkgvyQgU4rY
+
 # Step 10 notes
 
 ## What this step adds
