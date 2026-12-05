@@ -1,0 +1,76 @@
+import { McpServer, type AuthInfo } from "@modelcontextprotocol/server";
+import { env } from "cloudflare:workers";
+import { createAuth } from "./auth";
+import { embedderFrom } from "./search/embedder";
+import { resolveTenant, type Tenant } from "./tenant";
+import { reportService } from "./reports/service";
+import { registerSkills } from "./skills";
+import { registerTasks } from "./tasks/register";
+import { limitWrites } from "./state/limit-writes";
+import { tenantObjectName } from "./tenancy/names";
+import { databaseFor } from "./tenancy/router";
+import { registerDraftTools } from "./tools/drafts";
+import { registerCompanyTools } from "./tools/company";
+import { registerImportTools } from "./tools/imports";
+import { registerListCompanyMembers } from "./tools/list-company-members";
+import { registerOrderTools } from "./tools/orders";
+import { registerPlaybookTools } from "./tools/playbook";
+import { registerReportTools } from "./tools/reports";
+import { registerSalesTools } from "./tools/sales";
+import { registerSearchTools } from "./tools/search";
+import { registerWidgets } from "./widgets/register";
+
+/** The tenant that index.ts verified for this request. */
+export function tenantFrom(authInfo: AuthInfo | undefined): Tenant {
+  const tenant = authInfo?.extra?.tenant as Tenant | undefined;
+  // Fail closed: a request that skipped the check gets no server at all.
+  if (!tenant) throw new Error("No verified tenant for this request");
+  return tenant;
+}
+
+// The factory: a fresh server for each request, built for one user in one
+// company. Nothing is kept between calls.
+export function createServer(tenant: Tenant): McpServer {
+  const server = new McpServer({ name: "learn-mcp-step-14", version: "0.1.0" });
+
+  // The router picks the company's database. A connection opens only when a tool
+  // runs, and every query runs in this company's transaction.
+  const database = databaseFor(env, tenant);
+  // This user's own Durable Object in this company, named from the verified
+  // sign-in only. It holds their draft order and counts their writes.
+  const state = env.USER_STATE.getByName(tenantObjectName(tenant));
+  // First, so every tool below that can change something is counted.
+  limitWrites(server, () => state.allowWrite());
+  registerSalesTools(server, database, tenant);
+  registerOrderTools(server, database, tenant);
+  registerSearchTools(server, database, embedderFrom(env), tenant);
+  registerCompanyTools(
+    server,
+    {
+      authDb: env.AUTH_DB,
+      adapter: async () => (await createAuth().$context).adapter,
+      settings: { tenant, database, cache: env.SETTINGS },
+      baseURL: env.BASE_URL,
+    },
+    tenant,
+  );
+  registerPlaybookTools(server, database, tenant);
+  registerDraftTools(server, database, tenant, state);
+  // Many past orders at once, saved in the background by the queue consumer.
+  registerImportTools(server, database, tenant, env.ORDER_IMPORTS);
+  // Sales reports, built by a Workflow that waits for an admin. Offered as MCP
+  // tasks too, for apps that support them.
+  const reports = reportService(database, tenant, env.SALES_REPORT, async (userId) =>
+    Boolean(await resolveTenant(env, { sub: userId, org_id: tenant.orgId })),
+  );
+  registerReportTools(server, reports, tenant, env.SALES_REPORT);
+  registerTasks(server, reports, tenant, () => state.allowWrite());
+  // How to do whole jobs with these tools, for this company.
+  registerSkills(server, database, tenant);
+  // The screens the order and sales tools point to.
+  registerWidgets(server);
+  // Sign-in data lives in D1.
+  registerListCompanyMembers(server, env.AUTH_DB, tenant);
+
+  return server;
+}
