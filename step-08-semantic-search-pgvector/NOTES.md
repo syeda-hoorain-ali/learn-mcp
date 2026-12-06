@@ -71,7 +71,12 @@ For test accounts: `npm run tenant:set -- <email> enterprise --local`, then `npm
 npm test                 # includes the question set, with the test embedder
 npm run typecheck
 npm run eval:retrieval   # the question set with the real model
+npm run eval:retrieval -- --test   # the same set with the test embedder, as CI runs it
 ```
+
+## CI
+
+`.github/workflows/step-08-retrieval.yml` (at the repo root, where GitHub reads it) runs `npm run eval:retrieval -- --test` and the typecheck on every push or pull request that touches this step. The test embedder needs no secrets or network. The run fails if fewer expected passages are found in the top three, or if an off-topic question stops abstaining.
 
 ## Reflection
 

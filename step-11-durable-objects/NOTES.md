@@ -2,6 +2,12 @@
 
 # Step 11 notes
 
+## In my words
+
+In this step i added option to draft orders, now claude can build an order over many messages, and user can submit it when it looks right. Until then the draft waits in a Durable Object that belongs to that one user and company.
+The same object counts how many times a user changes something. It also have a rate limit of 2 request per minute.
+The orders themselves are still in Neon. The Durable Object only keeps the draft and the count. If user submit the same draft twice, it get the same order back, not two.
+
 ## Where it runs
 
 Steps 11 on are on a second free Cloudflare account, because the first one had used 9 of its 10 Hyperdrive configs. Earlier steps stay live there. This step is deployed from my computer with `npm run deploy`, not by Workers Builds.

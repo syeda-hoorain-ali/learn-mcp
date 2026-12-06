@@ -2,6 +2,12 @@
 
 # Step 14 notes
 
+## In my words
+
+In this step, `generate_sales_report` returns an MCP task, and the Workflow from step 13 still does the work behind it. A report over several years asks the user to confirm first.
+
+Claude didn't supports Tasks when I tested, so I kept `start_sales_report` and `get_report_status` for every app. The task methods are checked by tests only.
+
 ## Where it runs
 
 On the second free Cloudflare account, like steps 11 to 13. It is deployed from my computer with `npm run deploy`, not by Workers Builds.
@@ -54,6 +60,10 @@ I logged what Claude told the server it supports, then removed the log. On the c
 | Tasks (`io.modelcontextprotocol/tasks`) | **No** |
 
 So in my tests no app followed a report as a task, and the confirmation form never appeared. Claude and ChatGPT both used the ordinary tools and the status screen. The task methods, the form and cancelling are checked by automated tests only.
+
+## Why there are two ways to start a report
+
+`generate_sales_report` and `start_sales_report` start the same report, so they overlap on purpose. `start_sales_report` is the fallback for apps without MCP Tasks, which is every app I tested. `generate_sales_report` answers with a task in apps that support them, and can cover several years only after the user confirms. Both call the same `reports.start`, and both say so in their descriptions, so a model picks one by what the app supports and never calls both.
 
 ## Tests
 

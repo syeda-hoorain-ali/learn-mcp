@@ -2,6 +2,12 @@
 
 # Step 03 notes
 
+## In my words
+
+Until now the server only had tools. Now it has all three MCP parts: tools, resources and a prompt. The difference is who chooses. The model picks a tool, and only the user picks a resource `note://{id}` or a prompt `summarize_notes`.
+
+Claude showed my resources and the prompt, but ChatGPT only showed the four tools. That is why prompts are used rarely, and why step 10 teaches skills for reusable steps instead.
+
 ## What I built
 
 The notes server from step 2, now with all three MCP primitives: 4 tools, each note as a `note://{id}` resource, and one prompt called `summarize_notes` with an optional `tag` (the note type).
@@ -18,7 +24,7 @@ The notes server from step 2, now with all three MCP primitives: 4 tools, each n
 ## Client support I saw
 
 - **Claude:** shows the prompt and the resources. A note saved after connecting only appeared after I disconnected and reconnected the connector.
-- **ChatGPT:** it reported only the 4 tools, with no resources or prompts advertised to it. The tools still work there.
+- **ChatGPT:** it reported only the 4 tools, with no resources or prompts advertised to it. The tools still work there. On 2026-12-07 OpenAI's pages on [building an MCP server](https://developers.openai.com/plugins/build/mcp-server) and [using MCP](https://developers.openai.com/api/docs/mcp/) described tools, but did not mention MCP resources or prompts, so I treat them as not shown to ChatGPT rather than as impossible.
 
 My server sends `ttlMs: 0` with the resource list and a list-changed notice when a note is created or deleted. The notice only reaches clients listening on the same Worker copy.
 
@@ -58,3 +64,9 @@ npm run deploy
 ```
 
 On Cloudflare account, first create a KV namespace with `npx wrangler kv namespace create learn-mcp-step-03-notes` and put its id in `wrangler.jsonc`.
+
+## Reflection
+
+- **Learned:** Why prompts are rarely used. The model can't start one, and not every app shows them.
+- **Hard:** A new note only appeared in Claude after I reconnected. The list-changed notice only reaches the same Worker copy.
+- **Next:** Find out how apps refresh their resource lists.

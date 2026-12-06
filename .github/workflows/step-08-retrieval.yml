@@ -1,0 +1,37 @@
+# Runs step 8's retrieval question set on every push and pull request that
+# touches the step. It uses the offline test embedder, so it needs no secrets,
+# no network and no Cloudflare login. It fails if the search finds fewer of the
+# expected passages in the top three, or stops abstaining on off-topic questions.
+name: step-08-retrieval
+
+on:
+  push:
+    paths:
+      - "step-08-semantic-search-pgvector/**"
+      - ".github/workflows/step-08-retrieval.yml"
+  pull_request:
+    paths:
+      - "step-08-semantic-search-pgvector/**"
+      - ".github/workflows/step-08-retrieval.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  retrieval:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: step-08-semantic-search-pgvector
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-08-semantic-search-pgvector/package-lock.json
+      - run: npm ci
+      - name: Retrieval question set (test embedder)
+        run: npm run eval:retrieval -- --test
+      - name: Typecheck
+        run: npm run typecheck

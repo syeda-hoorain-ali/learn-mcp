@@ -2,6 +2,12 @@
 
 # Step 01 notes
 
+## In my words
+
+I built a remote MCP server. It runs on Cloudflare Workers and has two tools: `greet` says hello and `get_time` tells the time in a time zone. Claude and ChatGPT can both call them, because the server follows the standard MCP rules and doesn't depend on one app.
+
+The part I got stuck on was `timezone`. MCP Inspector rejected an empty value, so I made a missing, empty or blank time zone mean UTC and added tests for it.
+
 ## What I built
 
 A small remote MCP server built using typescript and run on cloudflare worker, using streamable http at `/mcp`. It have 2 tools, greet and get_time. It works in claude, chatgpt, or any other ai assistant,
@@ -44,3 +50,9 @@ npm run deploy
 ```
 
 A new Cloudflare account has to register a `workers.dev` subdomain before the first deploy.
+
+## Reflection
+
+- **Learned:** Tool inputs must be checked. The server can't trust what the model sends.
+- **Hard:** MCP Inspector rejected an empty `timezone`. I made blank mean UTC and added tests.
+- **Next:** Try another host to see how Workers differ.

@@ -4,6 +4,11 @@
 
 # Step 04 notes
 
+## In my words
+
+Before this step, anyone with the link could read the notes. Now you have to sign in, and I used Better Auth for that. It saves users and companies in D1.
+The server gets the company from the sign-in token, never from the tool. So Claude can't ask for another company's notes, even if it tries. And if I remove a member, they are blocked on their very next call.
+
 ## What I built
 
 The notes server from step 3, now behind sign-in. Better Auth runs inside my Worker and stores users and companies in Cloudflare D1. Everyone gets a personal company at first sign-in, and sees only their own notes. An admin-only tool, `list_company_members`, shows the role check.
@@ -67,3 +72,9 @@ npm run deploy
 ```
 
 On another Cloudflare account, first create the KV namespace and D1 database named in `wrangler.jsonc`, put their ids there, change `BASE_URL`, and set the secret with `npx wrangler secret put BETTER_AUTH_SECRET`.
+
+## Reflection
+
+- **Learned:** I learned about Cloudflare D1, which I didn't know before. Better Auth keeps users and companies there.
+- **Hard:** Making sure a removed member is blocked on their next call, not later. A test that removes someone and calls again showed me it works.
+- **Next:** Connect a real single sign-on provider instead of a pretend one.

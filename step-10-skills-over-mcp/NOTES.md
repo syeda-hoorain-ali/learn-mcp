@@ -4,6 +4,12 @@
 
 # Step 10 notes
 
+## In my words
+
+In this step i added 2 skill in my MCP server. A shared skill, `monthly-sales-review` for everyone, and a `company-playbook` skill for each signed-in company from its own targets, terms and sign-off steps. A company only ever gets its own playbook.
+
+Claude loaded both skills, but ChatGPT loaded none. So I added `get_sales_review_guide`, a plain tool that returns the same text. I kept the rules that must hold on every call (confirm before saving, cite policy passages) in the tool descriptions, because an app without skills would never see them in a skill.
+
 ## What this step adds
 
 | Piece | Where | What it does |

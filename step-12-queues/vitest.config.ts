@@ -29,5 +29,6 @@ export default defineConfig({
     })),
   ],
   // db/test runs separately, in Node (vitest.db.config.ts).
-  test: { include: ["test/**/*.test.ts"], setupFiles: ["./test/setup.ts"] },
+  // One worker: the tenancy tests share one real Postgres, and run in parallel they fail at random.
+  test: { include: ["test/**/*.test.ts"], setupFiles: ["./test/setup.ts"], maxWorkers: 1 },
 });

@@ -2,6 +2,12 @@
 
 # Step 13 notes
 
+## In my words
+
+In this step, a sales report runs as a Cloudflare Workflow, because a whole year is too long for one tool call. The tool starts it and answers with the report's id. The Workflow reads the orders, saves the report, waits for an admin to approve it, then publishes it.
+
+Each step can be repeated safely, because a failed step is retried. The approver is checked again at publishing, so someone demoted in the meantime can't approve.
+
 ## Where it runs
 
 On the second free Cloudflare account, like steps 11 and 12. It is deployed from my computer with `npm run deploy`, not by Workers Builds.

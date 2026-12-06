@@ -2,6 +2,12 @@
 
 # Step 12 notes
 
+## In my words
+
+An admin can now import a CSV of past orders, up to 500 rows in one call. The tool doesn't save them itself. It checks the file, puts the rows in a queue in groups of 50 and answers right away with an import id. `get_import_status` shows how many were saved and how many failed, and why.
+
+The part I want to remember is that a queue can deliver the same message twice, so each row is saved only once, in the same transaction as its order. A bad row is recorded with a reason and not retried. A database that can't be reached is retried 3 times, then the message goes to the dead-letter queue. The import checks the user's role again before each message, in case they were removed halfway.
+
 ## Where it runs
 
 On the second free Cloudflare account, like step 11. It is deployed from my computer with `npm run deploy`, not by Workers Builds.
