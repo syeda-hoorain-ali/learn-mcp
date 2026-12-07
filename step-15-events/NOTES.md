@@ -2,6 +2,10 @@
 
 # Step 15 notes
 
+## In my words
+
+The server can now tell an app that something happened. When an order is saved, it records an `order.created` event, and when the month's sales reach the company's target, it records a `sales.threshold_reached` event. An app can read them with poll, a push connection or a signed webhook, and each company only ever sees its own events. Because Claude and my free ChatGPT can't receive Events yet, I also added a plain tool, `list_recent_events`, so they can ask what is new.
+
 ## Where it runs
 
 On the second free Cloudflare account, like steps 11 to 14. It is deployed from my computer with `npm run deploy`, not by Workers Builds. The database is a `step-15` branch in the Neon project I made for step 14.
@@ -71,13 +75,19 @@ I did not try webhook Events in ChatGPT: [OpenAI's guide](https://developers.ope
 
 ChatGPT follows an earlier draft: it reads a plain `events` capability, while the final specification names `io.modelcontextprotocol/events`. The server announces both.
 
+## Why there are two ways to start a report
+
+`generate_sales_report` and `start_sales_report` start the same report, so they overlap on purpose. The README keeps `start_sales_report` as the fallback for apps without MCP Tasks, such as my Claude and ChatGPT tests. `generate_sales_report` answers with a task in apps that support them, and can cover several years only after the user confirms. Both call the same `reports.start`, and both say so in their descriptions, so a model picks one by what the app supports and never calls both.
+
 ## Tests
 
 `test/tenancy/events.test.ts` runs the real server against real Postgres, with the queue and the subscriber's address stood in for.
 
 ```
-npx vitest run test/tenancy/events.test.ts --maxWorkers=1
+npx vitest run test/tenancy/events.test.ts
 ```
+
+The whole suite (`npm test`) uses one worker, set in `vitest.config.ts`, because the tests share one real Postgres.
 
 It covers: another company's events by tool, poll, webhook and a forged queue message; a duplicate delivery; a rolled-back order; a lost send; a removed user, also with a push connection open; unsafe addresses, redirects and a failed challenge; and the subscription limit.
 
@@ -116,7 +126,7 @@ Both companies have orders numbered SO-1146 and SO-1147, because each company nu
 
 ## Project defence
 
-Video link: (to be added)
+Video link: https://youtu.be/Cb2AwWSbRnk
 
 ## Reflection
 

@@ -1,6 +1,9 @@
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 import { testNeon } from "./test/support/neon";
+import { hideExpectedWorkflowErrors } from "./test/support/quiet";
+
+hideExpectedWorkflowErrors();
 
 // Overrides .env, so tests can never reach your real database.
 process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE =
@@ -29,5 +32,6 @@ export default defineConfig({
     })),
   ],
   // db/test runs separately, in Node (vitest.db.config.ts).
-  test: { include: ["test/**/*.test.ts"], setupFiles: ["./test/setup.ts"] },
+  // One worker: the tenancy tests share one real Postgres, and run in parallel they fail at random.
+  test: { include: ["test/**/*.test.ts"], setupFiles: ["./test/setup.ts"], maxWorkers: 1 },
 });
