@@ -1,7 +1,7 @@
 // A retried create_order, against real Postgres: two copies at once make one
 // order, and a key belongs to one company only.
 import { beforeAll, describe, expect, it } from "vitest";
-import { callTool } from "../client";
+import { callTool, rpc } from "../client";
 import { createWorld, type Company } from "./world";
 
 let alpha: Company;
@@ -17,6 +17,12 @@ const order = (key: string) => ({
 });
 
 describe("create_order with an idempotency key", () => {
+  it("refuses a call that sends no key", async () => {
+    const result = await rpc("tools/call", { name: "create_order", arguments: { customer: "Sunrise Mart", items: [{ product: "A4 Paper Ream", quantity: 1 }] } }, alpha.token);
+    expect(result.result.isError).toBe(true);
+    expect(JSON.stringify(result.result)).toContain("idempotency_key");
+  });
+
   it("makes one order when the same call arrives twice at once", async () => {
     const key = `key-${crypto.randomUUID()}`;
     const [a, b] = await Promise.all([

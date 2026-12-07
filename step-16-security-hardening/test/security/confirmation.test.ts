@@ -231,3 +231,43 @@ describe("every other destructive tool asks first", () => {
     expect(calls.slice(before).filter((c) => /insert|update|delete/i.test(c.sql))).toEqual([]);
   });
 });
+
+describe("a confirmation works once", () => {
+  const token = (text: string) => /confirmation_token "([^"]+)"/.exec(text)![1]!;
+
+  it("refuses the same answer played again, after the member was added back (form)", async () => {
+    const { boss, worker } = await company();
+    const first = await call(boss.token, { email: worker.email }, {}, FORMS);
+    const answer = { inputResponses: accept(worker.email), requestState: first.result.requestState };
+    expect((await call(boss.token, { email: worker.email }, answer, FORMS)).result.content[0].text).toContain("Removed");
+
+    await addMember(worker.userId, boss.orgId, "member");
+    const replay = await call(boss.token, { email: worker.email }, answer, FORMS);
+    expect(replay.result.isError).toBe(true);
+    expect(replay.result.content[0].text).toContain("already used");
+    expect(await isMember(worker.userId, boss.orgId)).toBe(true);
+  });
+
+  it("refuses the same token played again, so a model can't reuse it (fallback)", async () => {
+    const { boss, worker } = await company();
+    const sealed = token((await call(boss.token, { email: worker.email })).result.content[0].text);
+    const args = { email: worker.email, confirmation_token: sealed, typed_confirmation: worker.email };
+    expect((await call(boss.token, args)).result.content[0].text).toContain("Removed");
+
+    await addMember(worker.userId, boss.orgId, "member");
+    const replay = await call(boss.token, args);
+    expect(replay.result.isError).toBe(true);
+    expect(replay.result.content[0].text).toContain("already used");
+    expect(await isMember(worker.userId, boss.orgId)).toBe(true);
+  });
+
+  it("doesn't spend a confirmation on a wrong word, so the person can type it again", async () => {
+    const { boss, worker } = await company();
+    const first = await call(boss.token, { email: worker.email }, {}, FORMS);
+    const state = first.result.requestState;
+    const wrong = await call(boss.token, { email: worker.email }, { inputResponses: accept("nope"), requestState: state }, FORMS);
+    expect(wrong.result.isError).toBe(true);
+    const right = await call(boss.token, { email: worker.email }, { inputResponses: accept(worker.email), requestState: state }, FORMS);
+    expect(right.result.content[0].text).toContain("Removed");
+  });
+});

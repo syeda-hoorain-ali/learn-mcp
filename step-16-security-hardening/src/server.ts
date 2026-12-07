@@ -43,7 +43,8 @@ export function createServer(tenant: Tenant): McpServer {
   // only the tools that ask for a confirmation.
   let sealed: RequestStateCodec<Pending> | undefined;
   const codec = () => (sealed ??= createCodec(env.REQUEST_STATE_SECRET));
-  const confirm = confirmer(codec);
+  // A confirmation works once: its id is spent in this user's own object.
+  const confirm = confirmer(codec, (id) => state.spendConfirmation(id));
 
   const server = new McpServer(
     { name: "learn-mcp-step-16", version: "0.1.0" },

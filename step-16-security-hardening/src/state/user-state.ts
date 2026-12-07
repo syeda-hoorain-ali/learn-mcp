@@ -15,6 +15,9 @@ const READ_LIMITS: Record<ReadKind, number> = { reads: READS_PER_MINUTE, searche
 export const MAX_LINES = 20;
 export const DRAFT_LIFE_MS = 24 * 60 * 60 * 1000;
 const WINDOW_MS = 60 * 1000;
+// A confirmation lives 5 minutes (src/security/confirm.ts). Its id is remembered a little longer.
+const CONFIRMATION_LIFE_MS = 6 * 60 * 1000;
+const MAX_SPENT = 200;
 export const MAX_SUBSCRIPTIONS = 10;
 /** How long a proven web address stays proven. */
 const VERIFIED_MS = 60 * 60 * 1000;
@@ -66,6 +69,22 @@ export class UserState extends DurableObject<Env> {
   /** The same, for calls that only read. Reads and searches are counted apart from writes. */
   allowRead(kind: ReadKind): Allowance {
     return this.count(kind, READ_LIMITS[kind]);
+  }
+
+  /**
+   * Spends a confirmation's id. True the first time, false every time after, for
+   * as long as the confirmation could still be valid.
+   */
+  spendConfirmation(id: string): boolean {
+    const now = Date.now();
+    const spent = Object.fromEntries(
+      Object.entries(this.ctx.storage.kv.get<Record<string, number>>("spent") ?? {}).filter(([, until]) => until > now),
+    );
+    if (id in spent) return false;
+    // More than a person can confirm in five minutes, so the oldest are safe to drop.
+    const kept = Object.entries(spent).sort(([, a], [, b]) => a - b).slice(-MAX_SPENT);
+    this.ctx.storage.kv.put("spent", { ...Object.fromEntries(kept), [id]: now + CONFIRMATION_LIFE_MS });
+    return true;
   }
 
   private count(key: string, limit: number): Allowance {
@@ -223,7 +242,9 @@ export class UserState extends DurableObject<Env> {
     for (const [, sub] of [...this.ctx.storage.kv.list<Subscription>({ prefix: "sub:" })]) {
       if (sub.expiresAt <= now) this.forget(sub.id);
     }
-    const keeps = this.ctx.storage.kv.get("draft") || this.subscriptions().length;
+    // A spent confirmation is kept until it would have expired anyway.
+    const stillSpent = Object.values(this.ctx.storage.kv.get<Record<string, number>>("spent") ?? {}).some((until) => until > now);
+    const keeps = this.ctx.storage.kv.get("draft") || this.subscriptions().length || stillSpent;
     // Nothing left worth keeping: an empty object costs nothing.
     if (!keeps) await this.ctx.storage.deleteAll();
     else await this.rearm();

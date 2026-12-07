@@ -78,6 +78,7 @@ Claude used the form. ChatGPT used the two-call fallback.
 | `chatgpt.png` | The same orders in ChatGPT |
 | `chatgpt-2.png` | ChatGPT's own prompt before it calls the removal tool |
 | `chatgpt-3.png` | ChatGPT asks for the address, then the server refuses a person who isn't in this company |
+| `refused.png` | A call with a made-up token is refused with 401 and a `WWW-Authenticate` line that points to sign-in |
 
 ## Limits
 
