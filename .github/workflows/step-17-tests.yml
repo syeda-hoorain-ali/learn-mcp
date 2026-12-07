@@ -1,0 +1,41 @@
+# Runs step 17's checks on every push and pull request that touches the step:
+# the architecture check, the typecheck, the Workers-runtime tests (which include
+# the cross-tenant suite in test/tenancy/) and the Postgres tests. It needs no
+# secrets and no Cloudflare login: the tests run against local Workers and an
+# in-memory or local Postgres.
+name: step-17-tests
+
+on:
+  push:
+    paths:
+      - "step-17-testing-and-observability/**"
+      - ".github/workflows/step-17-tests.yml"
+  pull_request:
+    paths:
+      - "step-17-testing-and-observability/**"
+      - ".github/workflows/step-17-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: step-17-testing-and-observability
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-17-testing-and-observability/package-lock.json
+      - run: npm ci
+      - name: Architecture check
+        run: npm run check:architecture
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Tests (Workers runtime and Postgres)
+        run: npm test
