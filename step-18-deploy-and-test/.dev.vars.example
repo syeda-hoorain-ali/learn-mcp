@@ -1,0 +1,43 @@
+# Copy this file to .dev.vars for local development. Never commit .dev.vars.
+
+# A long random value that signs cookies and encrypts keys. Make one with:
+#   node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+BETTER_AUTH_SECRET=replace-with-a-long-random-value
+
+# Overrides the deployed address while you run the Worker locally.
+BASE_URL=http://localhost:8787
+
+# Neon, owner role: the direct (not pooled) connection string of your
+# step-18-staging branch (database neondb). Only the scripts on your computer use
+# it, to run migrations. The scripts reach the enterprise database by changing
+# the database name in it. Local development uses the staging branch.
+#
+# Production: put the step-18 branch's owner string in .dev.vars.production
+# (also never committed), as DATABASE_OWNER_URL, and run the scripts with
+# --production, for example: npm run neon:migrate -- --production
+DATABASE_OWNER_URL=postgresql://neondb_owner:password@ep-example.region.aws.neon.tech/neondb?sslmode=require
+
+# The Worker's own connection isn't here. `npm run neon:connector` writes it to
+# .env for local development, and Hyperdrive holds it for the deployed Worker.
+
+# Workers AI API token, only for `npm run embed` on your computer. Wrangler does
+# not read this name, so it is never used for deploys.
+WORKERS_AI_API_TOKEN=replace-with-your-workers-ai-token
+# Your Cloudflare account ID, from `npx wrangler whoami`.
+WORKERS_AI_ACCOUNT_ID=replace-with-your-account-id
+
+# Seals the confirmations destructive tools ask for, so a changed or replayed one
+# is refused. At least 32 bytes. Make one the same way as BETTER_AUTH_SECRET, and
+# set the deployed one with: npx wrangler secret put REQUEST_STATE_SECRET
+REQUEST_STATE_SECRET=replace-with-a-long-random-value
+
+# The eval set (npm run evals) calls the Claude API and signs in to the deployed
+# server as an ordinary user who has already signed up there. It costs a little
+# per run. Or set EVAL_MCP_TOKEN to a token you already have.
+ANTHROPIC_API_KEY=replace-with-your-anthropic-api-key
+EVAL_EMAIL=replace-with-a-user-email
+EVAL_PASSWORD=replace-with-that-users-password
+# A second user, admin of a different company, for the live cross-tenant check
+# (npm run check:tenants), which CI runs against staging before production.
+EVAL_EMAIL_2=replace-with-a-second-user-email
+EVAL_PASSWORD_2=replace-with-that-users-password

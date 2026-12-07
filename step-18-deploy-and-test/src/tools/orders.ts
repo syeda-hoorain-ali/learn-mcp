@@ -1,0 +1,268 @@
+// The order tools: three that read in small pieces, and the one that writes. No
+// tool accepts SQL, a company or a user. Those come from the verified sign-in.
+// Where the chat app supports MCP Apps, some also show a screen with the result.
+import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
+import type { McpServer } from "@modelcontextprotocol/server";
+import { z } from "zod";
+import {
+  createOrder,
+  decodeCursor,
+  GROUPING_NAMES,
+  listOrders,
+  orderFormOptions,
+  salesSummary,
+} from "../sales/orders";
+import type { Tenant } from "../tenant";
+import { WIDGETS } from "../widgets/uris";
+import { databaseError, toolError } from "./results";
+import { asTable, type SalesDatabase } from "./sales";
+
+const READ_ONLY = { readOnlyHint: true, openWorldHint: false };
+
+const day = (about: string) => z.iso.date().max(10).optional().describe(`${about} As YYYY-MM-DD.`);
+const from = day("Only orders on or after this day.");
+const to = day("Only orders on or before this day.");
+const part = (about: string) => z.string().trim().min(1).max(100).optional().describe(about);
+const BACKWARDS = "'from' is after 'to'. Swap them and try again.";
+
+const totals = { orders: z.number(), units: z.number(), revenue: z.number() };
+
+// Said with each result that has a screen, so the model doesn't write the same
+// thing out again under it. The server can't tell whether a screen was drawn, so
+// the words also cover an app that draws none.
+const onScreen = (screen: string) =>
+  `Apps that show screens, including Claude and ChatGPT, have already shown the user this as ${screen}. Don't repeat it as a table or list. Reply in one or two sentences that answer the question or point out something useful. Only if your app shows no screens, or the user says they can't see it, write it out.`;
+
+export function registerOrderTools(
+  server: McpServer,
+  db: SalesDatabase,
+  { orgId, userId }: Tenant,
+  /** The database, for a change that raises events. */
+  saving: SalesDatabase = db,
+): void {
+  registerAppTool(
+    server,
+    "list_orders",
+    {
+      title: "List orders",
+      _meta: { ui: { resourceUri: WIDGETS.orders } },
+      description:
+        "List the user's company's orders, newest first, one page at a time, shown as a table the user can page through. Use it when the user wants to see individual orders. Filter by date range, customer or product. For totals, use get_sales_summary instead of adding up pages. For the next page, call again with the same filters and the returned next_cursor.",
+      inputSchema: z.strictObject({
+        from,
+        to,
+        customer: part("Part of a customer's name."),
+        product: part("Part of a product's name. Orders containing it are listed."),
+        limit: z.number().int().min(1).max(50).default(20).describe("Orders on a page."),
+        cursor: z.string().max(100).optional().describe("next_cursor from the previous page."),
+      }),
+      outputSchema: z.object({
+        orders: z.array(
+          z.object({
+            order_ref: z.string(),
+            order_date: z.string(),
+            customer: z.string(),
+            city: z.string(),
+            products: z.string(),
+            total: z.number(),
+          }),
+        ),
+        next_cursor: z.string().nullable(),
+      }),
+      annotations: READ_ONLY,
+    },
+    async ({ limit, cursor, ...filters }) => {
+      if (filters.from && filters.to && filters.from > filters.to) return toolError(BACKWARDS);
+      const after = cursor ? decodeCursor(cursor) : null;
+      if (cursor && !after) {
+        return toolError("That cursor isn't valid. Call again without a cursor to start over.");
+      }
+      try {
+        const { orders, nextCursor } = await db((query) =>
+          listOrders(query, orgId, filters, limit, after),
+        );
+        const more = nextCursor
+          ? `There are more orders. For the next page use cursor "${nextCursor}".`
+          : "That is the last page.";
+        const text = orders.length
+          ? `${onScreen("an interactive table")}\n\n${asTable(orders.map((order) => ({ ...order })))}\n${more}`
+          : "No orders match those filters.";
+        return {
+          content: [{ type: "text", text }],
+          structuredContent: { orders, next_cursor: nextCursor },
+        };
+      } catch (error) {
+        return databaseError("list the orders", error, { orgId });
+      }
+    },
+  );
+
+  registerAppTool(
+    server,
+    "get_sales_summary",
+    {
+      title: "Summarize sales",
+      _meta: { ui: { resourceUri: WIDGETS.salesChart } },
+      description:
+        "Totals of orders, units and revenue for the user's company, grouped by month, product or customer, optionally within a date range, shown as a bar chart. Use it when the user asks how sales went in a period (for example \"how did we do in March?\"), or for a chart, a graph, a trend or totals. Amounts are in the company's currency, which get_company_settings gives; don't name a currency or a target you haven't read. Months are newest first; products and customers are highest revenue first.",
+      inputSchema: z.strictObject({
+        group_by: z.enum(GROUPING_NAMES).describe("What each row of the summary is."),
+        from,
+        to,
+        limit: z.number().int().min(1).max(50).default(12).describe("Most rows to return."),
+      }),
+      outputSchema: z.object({
+        group_by: z.enum(GROUPING_NAMES),
+        rows: z.array(z.object({ label: z.string(), ...totals })),
+        // How many groups there are, including any left out.
+        groups: z.number(),
+        totals: z.object(totals),
+      }),
+      annotations: READ_ONLY,
+    },
+    async ({ group_by, limit, ...range }) => {
+      if (range.from && range.to && range.from > range.to) return toolError(BACKWARDS);
+      try {
+        const result = await db((query) => salesSummary(query, orgId, group_by, range, limit));
+        const { rows, groups, totals: all } = result;
+        const text = rows.length
+          ? `${onScreen("a bar chart")}\n\n${asTable(rows.map((r) => ({ ...r })))}\nShowing ${rows.length} of ${groups} groups. Whole range: ${all.orders} orders, ${all.units} units, revenue ${all.revenue}.`
+          : "No sales in that range.";
+        return {
+          content: [{ type: "text", text }],
+          structuredContent: { group_by, ...result },
+        };
+      } catch (error) {
+        return databaseError("summarize the sales", error, { orgId });
+      }
+    },
+  );
+
+  const choice = z.string().trim().min(1).max(200);
+  registerAppTool(
+    server,
+    "open_order_form",
+    {
+      title: "Open the order form",
+      _meta: { ui: { resourceUri: WIDGETS.orderForm } },
+      description:
+        "Show a form in which the user fills in, checks and saves a new order themselves. Use it when the user wants to enter an order but hasn't said which customer and products, or asks for a form. When the user says to start or build an order and names the customer or products, use add_to_draft instead. Pass anything they already said to fill it in. It saves nothing: the form saves when the user presses its button, so don't also call create_order.",
+      inputSchema: z.strictObject({
+        customer: choice.optional().describe("Part of the customer's name or email, to preselect."),
+        items: z
+          .array(
+            z.strictObject({
+              product: choice.describe("Part of a product's name, to preselect."),
+              quantity: z.number().int().min(1).max(10_000).default(1),
+            }),
+          )
+          .max(20)
+          .optional()
+          .describe("Order lines to fill in ahead."),
+      }),
+      outputSchema: z.object({
+        customers: z.array(z.object({ name: z.string(), email: z.string(), city: z.string() })),
+        products: z.array(z.object({ name: z.string(), price: z.number() })),
+        cut: z.boolean(),
+      }),
+      annotations: READ_ONLY,
+    },
+    async () => {
+      try {
+        const options = await db((query) => orderFormOptions(query, orgId));
+        if (!options.customers.length || !options.products.length) {
+          return toolError(
+            "This company has no customers or products yet, so it can't take orders. Don't retry. Tell the user an administrator needs to load them.",
+          );
+        }
+        const list = (names: string[]) =>
+          names.slice(0, 30).join("; ") + (names.length > 30 ? "; and more" : "");
+        return {
+          content: [
+            {
+              type: "text",
+              text: [
+                "The order form is ready. Nothing has been saved. Apps that show screens, including Claude and ChatGPT, are showing it to the user now.",
+                "Don't repeat the order's details as a table or list. Reply in one sentence asking them to check the form and save it there.",
+                "Only if your app shows no screens, or the user says they can't see the form, ask for the customer, products and quantities, confirm them, then call create_order.",
+                `Customers: ${list(options.customers.map((c) => c.name))}`,
+                `Products: ${list(options.products.map((p) => p.name))}`,
+              ].join("\n"),
+            },
+          ],
+          structuredContent: { ...options },
+        };
+      } catch (error) {
+        return databaseError("open the order form", error, { orgId });
+      }
+    },
+  );
+
+  server.registerTool(
+    "create_order",
+    {
+      title: "Record a new order",
+      description:
+        "Record a new sales order for one of the user's company's customers, dated today (UTC). It saves real data and can't be undone from here, so first confirm the customer, products and quantities with the user. The server sets the price from the catalog and the order number. Always send the required idempotency_key: a new random value (for example a UUID) for each new order, and the same value again if you must retry after an error or a lost answer. A retry with the same key and order returns the order already saved instead of recording another.",
+      inputSchema: z.strictObject({
+        customer: z.string().trim().min(1).max(200).describe("The customer's full name or email."),
+        items: z
+          .array(
+            z.strictObject({
+              product: z.string().trim().min(1).max(200).describe("The product's full name."),
+              quantity: z.number().int().min(1).max(10_000),
+            }),
+          )
+          .min(1)
+          .max(20)
+          .describe("Each product once, with its quantity."),
+        idempotency_key: z
+          .string()
+          .min(8)
+          .max(64)
+          .regex(/^[A-Za-z0-9_-]+$/)
+          .describe("Required. A new random value for each new order, such as a UUID. Send the same one to retry."),
+      }),
+      outputSchema: z.object({
+        order_ref: z.string(),
+        order_date: z.string(),
+        customer: z.string(),
+        items: z.array(
+          z.object({ product: z.string(), quantity: z.number(), unit_price: z.number() }),
+        ),
+        total: z.number(),
+      }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        // Safe to retry with the same idempotency_key.
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async ({ idempotency_key, ...input }) => {
+      try {
+        const result = await saving((query) =>
+          createOrder(query, orgId, userId, input, null, idempotency_key),
+        );
+        if ("problem" in result) return toolError(`Nothing was saved. ${result.problem}`);
+        const { order } = result;
+        return {
+          content: [
+            {
+              type: "text",
+              text: `Saved order ${order.order_ref} for ${order.customer} on ${order.order_date}.\n${asTable(order.items.map((i) => ({ ...i })))}\nTotal: ${order.total}`,
+            },
+          ],
+          structuredContent: { ...order },
+        };
+      } catch (error) {
+        // The order may have been saved before the answer was lost.
+        databaseError("record the order", error, { orgId });
+        return toolError(
+          "The database failed while recording the order. You can try again with the same idempotency_key: it can't record the order twice.",
+        );
+      }
+    },
+  );
+}
