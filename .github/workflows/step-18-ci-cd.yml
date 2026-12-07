@@ -1,0 +1,147 @@
+# Step 18's pipeline. Every push and pull request that touches the step runs the
+# checks. A push to main (a merge) then deploys staging, checks it live, and waits
+# for an approval before it deploys production:
+#
+#   tests ──> staging ──> release-checks ──> production (approval)
+#
+# Setup by hand, once (see step-18-deploy-and-test/RELEASE.md):
+#   repo secret      CLOUDFLARE_API_TOKEN  (Workers, D1, Queues, Hyperdrive edit)
+#   environment      staging:    EVAL_EMAIL, EVAL_PASSWORD, EVAL_EMAIL_2,
+#                                EVAL_PASSWORD_2, optional ANTHROPIC_API_KEY
+#   environment      production: a required reviewer (that is the approval)
+#
+# Neon migrations are not run here: the owner's connection string never leaves
+# the developer's computer. RELEASE.md says when to run them.
+name: step-18-ci-cd
+
+on:
+  push:
+    paths:
+      - "step-18-deploy-and-test/**"
+      - ".github/workflows/step-18-ci-cd.yml"
+  pull_request:
+    paths:
+      - "step-18-deploy-and-test/**"
+      - ".github/workflows/step-18-ci-cd.yml"
+
+permissions:
+  contents: read
+
+# One release at a time; a newer push waits instead of racing the older one.
+concurrency:
+  group: step-18-release-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: step-18-deploy-and-test
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-18-deploy-and-test/package-lock.json
+      - run: npm ci
+      - name: Architecture check
+        run: npm run check:architecture
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Tests (Workers runtime, with the cross-tenant suite, and Postgres)
+        run: npm test
+
+  staging:
+    needs: tests
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: staging
+      url: https://learn-mcp-step-18-staging.syeda-hoorain-ali8.workers.dev/mcp
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      SERVER: https://learn-mcp-step-18-staging.syeda-hoorain-ali8.workers.dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-18-deploy-and-test/package-lock.json
+      - run: npm ci
+      - name: Sign-in database migrations (staging D1)
+        run: npm run db:migrate
+      - name: Deploy staging
+        run: npm run deploy:staging
+      - name: Smoke test
+        run: bash scripts/smoke.sh "$SERVER"
+
+  release-checks:
+    needs: staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: staging
+    env:
+      EVAL_MCP_URL: https://learn-mcp-step-18-staging.syeda-hoorain-ali8.workers.dev/mcp
+      EVAL_EMAIL: ${{ secrets.EVAL_EMAIL }}
+      EVAL_PASSWORD: ${{ secrets.EVAL_PASSWORD }}
+      EVAL_EMAIL_2: ${{ secrets.EVAL_EMAIL_2 }}
+      EVAL_PASSWORD_2: ${{ secrets.EVAL_PASSWORD_2 }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-18-deploy-and-test/package-lock.json
+      - run: npm ci
+      - name: Cross-tenant check against staging
+        run: npm run check:tenants
+      - name: Eval gate (blocks the release below a 90% pass rate)
+        env:
+          EVAL_MIN_PASS_RATE: "0.9"
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::warning title=Evals skipped::No ANTHROPIC_API_KEY secret, so the automated evals did not run. The manual pass in Claude and ChatGPT is the check for this release."
+            exit 0
+          fi
+          npm run evals
+      - name: Keep the eval results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-results
+          path: step-18-deploy-and-test/evals/results/
+          if-no-files-found: ignore
+
+  production:
+    needs: release-checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The environment's required reviewer must approve before this job starts.
+    environment:
+      name: production
+      url: https://learn-mcp-step-18.syeda-hoorain-ali8.workers.dev/mcp
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      SERVER: https://learn-mcp-step-18.syeda-hoorain-ali8.workers.dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-18-deploy-and-test/package-lock.json
+      - run: npm ci
+      - name: Sign-in database migrations (production D1)
+        run: npm run db:migrate:production
+      - name: Deploy production
+        run: npm run deploy:production -- --message "CI ${{ github.sha }}"
+      - name: Smoke test
+        run: bash scripts/smoke.sh "$SERVER"
