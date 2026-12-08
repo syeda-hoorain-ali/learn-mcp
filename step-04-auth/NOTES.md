@@ -15,7 +15,7 @@ The notes server from step 3, now behind sign-in. Better Auth runs inside my Wor
 
 ## Choices I made
 
-- Email and password sign-in, open to anyone. Email addresses are not verified yet.
+- Email and password sign-in, open to anyone. Email addresses are not verified yet, so one address (IP) can create at most ten accounts an hour (`customRules` in `src/auth/options.ts`, tested in `test/signup-limit.test.ts`).
 - The company comes only from the token. No tool accepts a company or user ID.
 - Membership and role are checked on every request, so removing someone works on their next call.
 - Notes are stored under `org:<orgId>:user:<userId>:note:<noteId>`.

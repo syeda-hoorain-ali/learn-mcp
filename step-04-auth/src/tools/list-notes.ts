@@ -17,7 +17,7 @@ export function registerListNotes(server: McpServer, notes: NoteScope): void {
     {
       title: "List account notes",
       description:
-        "List sales account notes, newest first, with a short preview of each. Use it to find notes about a customer, to see recent activity, or to get a note's id before get_note or delete_note. A note saved in the last minute may not appear yet.",
+        "List sales account notes, newest first, with a short preview of each. Use it to find notes about a customer, to see recent activity, or to get a note's id before get_note or delete_note. Notes are kept in storage that takes up to a minute to update everywhere, so a note saved or deleted in the last minute may not show the change yet. Trust what create_note or delete_note returned instead of listing again to check.",
       inputSchema: z.object({
         account: accountName
           .optional()

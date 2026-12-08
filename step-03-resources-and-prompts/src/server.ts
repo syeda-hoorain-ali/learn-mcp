@@ -13,6 +13,9 @@ import { registerListNotes } from "./tools/list-notes";
 // onNoteListChanged is called after a note is created or deleted. This server
 // object lasts for one request, so it can't reach a client that is listening on
 // another request. The handler can, which is why index.ts passes this in.
+// It is best-effort: only clients listening on the same copy of the Worker hear
+// it (see index.ts). A client should read resources/list again when it needs
+// the current notes, not wait for this notice.
 export function createServer(onNoteListChanged: () => void): McpServer {
   const server = new McpServer({ name: "learn-mcp-step-03", version: "0.1.0" });
 

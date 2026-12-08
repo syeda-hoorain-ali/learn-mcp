@@ -46,7 +46,13 @@ export function authOptions(config: AuthConfig) {
 
     // Slows down password guessing. Stored in D1, because memory isn't shared
     // between copies of the Worker.
-    rateLimit: { enabled: true, storage: "database" as const },
+    rateLimit: {
+      enabled: true,
+      storage: "database" as const,
+      // Creating accounts is limited harder than signing in: ten an hour from one
+      // address (the default is three every ten seconds, which never adds up).
+      customRules: { "/sign-up/email": { window: 3600, max: 10 } },
+    },
     advanced: {
       // Cloudflare sets this header itself, so a caller can't fake their address.
       ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] },

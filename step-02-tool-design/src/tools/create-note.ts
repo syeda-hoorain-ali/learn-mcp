@@ -48,7 +48,14 @@ export function registerCreateNote(server: McpServer, kv: KVNamespace): void {
         const created = await createNote(kv, input);
         return {
           content: [
-            { type: "text", text: `Saved note ${created.id} for ${created.account}.` },
+            {
+              type: "text",
+              text: [
+                `Saved note ${created.id} for ${created.account} (${created.type})${created.followUpOn ? `, follow up on ${created.followUpOn}` : ""}: ${created.text}`,
+                // KV is eventually consistent: a list straight after may not have it yet.
+                "This is the saved note. It can take up to a minute to appear in list_notes, so don't list again to check.",
+              ].join("\n"),
+            },
           ],
           structuredContent: created,
         };

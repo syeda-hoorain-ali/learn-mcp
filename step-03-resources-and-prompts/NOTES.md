@@ -26,7 +26,7 @@ The notes server from step 2, now with all three MCP primitives: 4 tools, each n
 - **Claude:** shows the prompt and the resources. A note saved after connecting only appeared after I disconnected and reconnected the connector.
 - **ChatGPT:** it reported only the 4 tools, with no resources or prompts advertised to it. The tools still work there. On 2026-12-07 OpenAI's pages on [building an MCP server](https://developers.openai.com/plugins/build/mcp-server) and [using MCP](https://developers.openai.com/api/docs/mcp/) described tools, but did not mention MCP resources or prompts, so I treat them as not shown to ChatGPT rather than as impossible.
 
-My server sends `ttlMs: 0` with the resource list and a list-changed notice when a note is created or deleted. The notice only reaches clients listening on the same Worker copy.
+My server sends `ttlMs: 0` with the resource list and a list-changed notice when a note is created or deleted. The notice only reaches clients listening on the same Worker copy, so it is best-effort: a client should read `resources/list` again when it needs the current notes, not wait for the notice. The note resource's description says so, and `create_note` and `delete_note` say a change can take up to a minute to show in `list_notes` and `resources/list`.
 
 ## Why MCP prompts are rarely used
 

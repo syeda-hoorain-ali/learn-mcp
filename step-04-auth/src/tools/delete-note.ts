@@ -31,7 +31,11 @@ export function registerDeleteNote(
         if (!deleted) return noteNotFound(id);
         return {
           content: [
-            { type: "text", text: `Deleted note ${id} for ${deleted.account}.` },
+            {
+              type: "text",
+              // KV is eventually consistent: a list straight after may still have it.
+              text: `Deleted note ${id} for ${deleted.account}. It can still appear in list_notes for up to a minute.`,
+            },
           ],
           structuredContent: { deleted },
         };

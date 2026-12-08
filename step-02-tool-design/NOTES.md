@@ -17,7 +17,7 @@ A notes server for stockroom, running on cloudflare workers at `/mcp`. It has 4 
 - Notes go in KV, not memory: another copy of the worker may answer the next call, and it can't see the first one's memory.
 - Clear annotations: the two read tools are read-only, and only `delete_note` is marked destructive.
 - Helpful errors: if a note isn't found, the error tells the model to call `list_notes`.
-- A new or deleted note can take up to a minute to show correctly, because KV is eventually consistent.
+- A new or deleted note can take up to a minute to show correctly, because KV is eventually consistent. So `create_note` answers with the whole saved note, and `create_note`, `delete_note` and `list_notes` all tell the model that a list straight after may not show the change yet, so it shouldn't list again to check.
 
 I compared a badly designed tool with a good one in `TOOL-DESIGN.md`.
 
