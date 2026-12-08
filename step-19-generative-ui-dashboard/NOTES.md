@@ -62,7 +62,33 @@ The failures left, and why I left them:
 - The sample data only starts in December 2025, so this year's dashboard says revenue is up more than 1,000%: last year's comparison has one week of sales. It is right for the data.
 - The first charts were all horizontal bars. They now use a line for a trend, columns for amounts per month, bars for rankings, and a sparkline inside a KPI card.
 - Long amounts wrapped in the KPI cards, so headline figures are rounded to whole rupees, and the forecast's likely range is rounded too.
-- Tests failed at random while Chrome and the log recorder were running. The slow ones took 5 to 7 seconds, past Vitest's 5-second limit, so the limit is now 30 seconds (`vitest.config.ts`). All 298 Workers tests and 119 database tests pass.
+- Tests failed at random while Chrome and the log recorder were running. The slow ones took 5 to 7 seconds, past Vitest's 5-second limit, so the limit is now 30 seconds (`vitest.config.ts`). All 300 Workers tests and 123 database tests pass.
+- The forecast said it started "from next month", but it started the month after the last finished month with sales. On 8 December that was December, which isn't finished, so "next quarter" gave December to February and left out this month's sales. ChatGPT's text then said January to March while its screen showed December to March (`chatgpt-4.png`). It now always starts next month, places each month on the trend by how far it is from the last fitted month, and shows this month apart: its sales so far beside the trend's estimate for the whole month (`db/test/dashboard.test.ts`).
+
+## Where generative UI helped, and where a fixed screen would have been better
+
+<!-- Draft from my evaluation results. Rewrite it in your own words before committing. -->
+
+Helped:
+
+- One question brings the right screen. "How did we do last quarter?" opens the dashboard and "what will next quarter look like?" opens the forecast, with no menu to learn. It worked for 17 of 20 prompts in each app.
+- The same blocks (KPI cards, charts) serve many questions, because the model picks the period and the tool. I didn't have to build a screen for each question.
+- One server gives the same screens in Claude and ChatGPT.
+
+A fixed screen would have been better:
+
+- When the question doesn't name the subject. "How is the year going?" (prompt 3) opened nothing in Claude. A dashboard button always opens the dashboard.
+- When the same numbers are checked again and again. The model sometimes chose another sales tool (prompts 5, 9 and 20), so the same question can bring a different screen. Someone who looks at the same figures every Monday wants the same page.
+- When the model retells the screen. In the forecast, ChatGPT's words said one span and the widget showed another. A fixed page has one source of truth. I fixed the tool, but the model can still retell a result wrongly.
+- Getting the right screen took tuning: four tool descriptions had to say which tool to use instead.
+
+My view: generative UI for questions people ask in their own words, and a fixed screen for routine monitoring.
+
+## Fixes after grading
+
+- **A stalled import can be resumed** (from step 16). An import keeps its rows (`015_import_rows_kept.sql`), and `resume_import` puts the rows never written back on the queue, for the admin who started it, after 30 quiet minutes. The consumer skips rows that already have a result, so nothing is saved twice.
+- **Settings and invitations ask first** (from step 16). `update_company_settings` and `invite_member` use the same confirmation as the destructive tools: the person types `save` or `invite`.
+- **Carried from steps 6 to 15:** settings cached for 60 seconds and rewritten on update, fourteen retrieval questions with seven answer checks, the policy search description, and the distributor's "No approval can raise this" rule. The retry tests moved into `cross-tenant.test.ts`.
 
 ## Screenshots
 

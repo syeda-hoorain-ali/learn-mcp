@@ -22,12 +22,12 @@ How `search_sales_policy` and `find_products` work in step 8, and what was measu
 
 ## Retrieval question set
 
-`evals/retrieval.json`: twelve questions, six per company.
+`evals/retrieval.json`: fourteen questions, seven per company. Seven of them also carry an answer check: the facts the right answer needs must be in the rules the model is given.
 
-| Run | Found in the top three | Abstained when it should |
-| --- | --- | --- |
-| `bge-m3` (`npm run eval:retrieval`) | 10 of 10 | 2 of 2 |
-| Test embedder (inside `npm test`) | 10 of 10 | 2 of 2 |
+| Run | Found in the top three | Abstained when it should | Answer checks |
+| --- | --- | --- | --- |
+| `bge-m3` (`npm run eval:retrieval`) | 12 of 12 | 2 of 2 | 7 of 7 |
+| Test embedder (inside `npm test`) | 12 of 12 | 2 of 2 | 7 of 7 |
 
 `npm test` fails if either number drops, and the Cloudflare build runs `npm test` before it deploys. The test embedder only counts words, so it checks the wiring, not how good the real model is.
 

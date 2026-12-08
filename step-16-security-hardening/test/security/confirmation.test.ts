@@ -209,8 +209,8 @@ describe("the two-call fallback for an app without forms", () => {
   });
 });
 
-describe("every other destructive tool asks first", () => {
-  it("clear_draft, update_company_playbook, add_policy_document and bulk_import_orders change nothing on a first call", async () => {
+describe("every other tool that changes the company asks first", () => {
+  it("clear_draft, update_company_playbook, add_policy_document, bulk_import_orders, update_company_settings and invite_member change nothing on a first call", async () => {
     const boss = await admin("asker");
     const csv = "order_date,customer,product,quantity,unit_price\n2027-01-05,Acme,Pen,2,10";
     const first: [string, Record<string, unknown>][] = [
@@ -218,6 +218,8 @@ describe("every other destructive tool asks first", () => {
       ["update_company_playbook", { monthly_revenue_target: 100000 }],
       ["add_policy_document", { document: "returns", title: "Returns", text: "1. Returns within 14 days." }],
       ["bulk_import_orders", { csv }],
+      ["update_company_settings", { currency: "USD" }],
+      ["invite_member", { email: "new-person@example.com" }],
     ];
     const before = calls.length;
     for (const [name, args] of first) {

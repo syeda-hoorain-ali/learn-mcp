@@ -64,7 +64,7 @@ it, the change, the monthly target and progress when one is set, the months in t
 period, and the top 5 products and customers. One database transaction, through
 the tenant module, like every other read.
 
-**`get_sales_forecast`**, read-only. Input: `months` ahead, 1 to 6 (default 3).
+**`get_sales_forecast`**, read-only. Input: `months` ahead, 1 to 6 (default 3), starting next month. The current month, not finished, is shown apart: its sales so far and the trend for the whole month.
 It fits a straight-line trend to the last 12 finished months of revenue and orders
 and projects it, with a range from how far the real months strayed from the line.
 The description and the screen both say it is a simple trend estimate, not a

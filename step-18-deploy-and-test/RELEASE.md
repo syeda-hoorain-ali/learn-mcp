@@ -26,8 +26,11 @@ to connect again, because a token names the server's address (its audience).
 2. **staging**, on a push to main: D1 migrations, deploy, smoke test.
 3. **release-checks**: the live cross-tenant check against staging
    (`npm run check:tenants`), then the eval gate (`npm run evals`, blocks below a
-   90% pass rate). With no `ANTHROPIC_API_KEY` secret the evals are skipped with a
-   warning, and the manual pass below is the check.
+   90% pass rate). With no `ANTHROPIC_API_KEY` secret the gate fails, unless the
+   `staging` environment has a variable `EVALS_WAIVER` saying why this release may
+   go without the evals (for example, the date of the manual pass in
+   `evals/MANUAL-PASS.md`). A waiver is written into the run's summary, so the
+   production approver reads it before approving. Remove it once there is a key.
 4. **production**, after a required reviewer approves the `production`
    environment on GitHub: D1 migrations, deploy, smoke test.
 
@@ -51,8 +54,8 @@ Neon's owner connection strings never go to CI.
 
 **After the merge (CI runs staging and the checks)**
 
-- [ ] The staging and release-checks jobs are green. Read the eval warning or the
-      eval results.
+- [ ] The staging and release-checks jobs are green. Read the eval results, or the
+      waiver in the run's summary and the manual pass it names.
 - [ ] Manual pass in staging: the cross-client plan in `TEST-PLAN.md`, at least the
       tools this release changed, in Claude and in ChatGPT.
 - [ ] A Neon migration? Run it on production now, before approving:

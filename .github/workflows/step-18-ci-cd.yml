@@ -106,9 +106,24 @@ jobs:
       - name: Eval gate (blocks the release below a 90% pass rate)
         env:
           EVAL_MIN_PASS_RATE: "0.9"
+          # A staging environment variable, not a secret: why this release may go
+          # out without the automated evals, for example "manual pass of 2026-12-08
+          # in evals/MANUAL-PASS.md". Without it, a missing key stops the release.
+          EVALS_WAIVER: ${{ vars.EVALS_WAIVER }}
         run: |
           if [ -z "$ANTHROPIC_API_KEY" ]; then
-            echo "::warning title=Evals skipped::No ANTHROPIC_API_KEY secret, so the automated evals did not run. The manual pass in Claude and ChatGPT is the check for this release."
+            if [ -z "$EVALS_WAIVER" ]; then
+              echo "::error title=Evals not run::No ANTHROPIC_API_KEY secret, so the automated evals can't run, and no EVALS_WAIVER says why the release may go without them. See RELEASE.md."
+              exit 1
+            fi
+            echo "::warning title=Evals waived::No ANTHROPIC_API_KEY. Waiver: $EVALS_WAIVER"
+            {
+              echo "### Automated evals waived"
+              echo ""
+              echo "The evals did not run, because there is no ANTHROPIC_API_KEY. The waiver given: $EVALS_WAIVER"
+              echo ""
+              echo "The production approver should check that waiver before approving."
+            } >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           npm run evals

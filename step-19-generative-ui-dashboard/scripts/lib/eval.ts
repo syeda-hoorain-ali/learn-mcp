@@ -15,6 +15,22 @@ export interface Question {
   company: string;
   question: string;
   expect: { document: string; line: number } | "abstain";
+  /**
+   * For questions that are easy to answer wrongly from the right rules. reply is
+   * the answer a person expects, for the manual pass in Claude and ChatGPT. The
+   * check is that the rules the model is given hold every fact in needs (so the
+   * right answer can be read from them) and none in never.
+   */
+  answer?: { reply: string; needs: string[]; never?: string[] };
+}
+
+/** "" when there is no answer check, "ok", or what is missing or wrong. */
+function checkAnswer(answer: Question["answer"], given: string): string {
+  if (!answer) return "";
+  const missing = answer.needs.filter((fact) => !given.includes(fact));
+  const wrong = (answer.never ?? []).filter((fact) => given.includes(fact));
+  if (!missing.length && !wrong.length) return "ok";
+  return [...missing.map((f) => `missing "${f}"`), ...wrong.map((f) => `has "${f}"`)].join(", ");
 }
 
 export const readQuestions = (file: string) => JSON.parse(readFileSync(file, "utf8")) as Question[];
@@ -41,7 +57,7 @@ export async function prepare(embedder: Embedder) {
 export async function runQuestions(embedder: Embedder, questions: Question[]) {
   const { db, asCompany } = await prepare(embedder);
   const rows = [];
-  for (const { company, question, expect } of questions) {
+  for (const { company, question, expect, answer } of questions) {
     const [asked] = await embedder.embed([question]);
     // With no threshold first, to show how far above or below it each one is.
     const all = await asCompany(company, (q) =>
@@ -56,6 +72,7 @@ export async function runQuestions(embedder: Embedder, questions: Question[]) {
       got: kept.map((p) => `${p.document}:${p.line}`).join(" ") || "abstain",
       best: all.passages[0]?.similarity ?? 0,
       right: expect === "abstain" ? all.passages[0] !== undefined && kept.length === 0 : place >= 0,
+      answer: checkAnswer(answer, kept.map((p) => p.content).join("\n")),
     });
   }
   await db.close();
@@ -67,6 +84,8 @@ export async function runQuestions(embedder: Embedder, questions: Question[]) {
     answerable: answerable.length,
     abstained: offTopic.filter((r) => r.right).length,
     offTopic: offTopic.length,
+    answered: rows.filter((r) => r.answer === "ok").length,
+    answerChecks: rows.filter((r) => r.answer !== "").length,
   };
 }
 

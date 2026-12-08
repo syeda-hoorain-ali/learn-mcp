@@ -8,11 +8,13 @@ export async function createImport(
   orgId: string,
   userId: string,
   importId: string,
-  totalRows: number,
+  rows: CsvRow[],
 ): Promise<void> {
+  // The rows are kept so a stalled import can be resumed (resumeImport).
   await query(
-    "INSERT INTO imports (org_id, import_id, created_by, total_rows) VALUES ($1, $2::uuid, $3, $4)",
-    [orgId, importId, userId, totalRows],
+    `INSERT INTO imports (org_id, import_id, created_by, total_rows, csv_rows, queued_at)
+     VALUES ($1, $2::uuid, $3, $4, $5::jsonb, now())`,
+    [orgId, importId, userId, rows.length, JSON.stringify(rows)],
   );
 }
 
@@ -213,7 +215,7 @@ export async function importStatus(
 ): Promise<ImportStatus | null> {
   const [found] = await query(
     `SELECT import_id::text AS import_id, total_rows, refused_reason,
-            now() - created_at > make_interval(mins => $5::int) AS stalled
+            now() - coalesce(queued_at, created_at) > make_interval(mins => $5::int) AS stalled
      FROM imports
      WHERE org_id = $1 AND ($4::boolean OR created_by = $2) AND ($3::uuid IS NULL OR import_id = $3::uuid)
      ORDER BY created_at DESC LIMIT 1`,
@@ -249,4 +251,40 @@ export async function importStatus(
     failures: reasons.map((r) => ({ reason: String(r.error), count: Number(r.count), rows: (r.rows as unknown[]).map(Number) })),
     more_failure_reasons: Math.max(0, Number(reasons[0]?.reasons ?? 0) - reasons.length),
   };
+}
+
+export type Resumable =
+  | { outcome: "resume"; rows: CsvRow[] }
+  | { outcome: "missing" | "refused" | "finished" | "running" | "not_kept" };
+
+/**
+ * The rows of a stalled import that were never written, for the user who
+ * started it. The import must have been quiet for STALLED_AFTER_MINUTES, so
+ * rows still on their way aren't queued twice. Queuing a row twice would do no
+ * harm anyway: the consumer skips rows that already have a result.
+ */
+export async function resumableRows(query: Query, orgId: string, userId: string, importId: string): Promise<Resumable> {
+  const [found] = await query(
+    `SELECT refused_reason, csv_rows,
+            now() - coalesce(queued_at, created_at) > make_interval(mins => $4::int) AS stalled
+     FROM imports WHERE org_id = $1 AND import_id = $2::uuid AND created_by = $3`,
+    [orgId, importId, userId, STALLED_AFTER_MINUTES],
+  );
+  if (!found) return { outcome: "missing" };
+  if (found.refused_reason !== null) return { outcome: "refused" };
+  // Imports started before the rows were kept can't be resumed.
+  if (found.csv_rows === null) return { outcome: "not_kept" };
+  const kept = (typeof found.csv_rows === "string" ? JSON.parse(found.csv_rows) : found.csv_rows) as CsvRow[];
+  const rows = await unhandled(query, orgId, importId, kept);
+  if (!rows.length) return { outcome: "finished" };
+  if (!found.stalled) return { outcome: "running" };
+  return { outcome: "resume", rows };
+}
+
+/** Records that an import's rows were put on the queue again, so it isn't stalled for another while. */
+export async function markQueued(query: Query, orgId: string, userId: string, importId: string): Promise<void> {
+  await query(
+    "UPDATE imports SET queued_at = now() WHERE org_id = $1 AND import_id = $2::uuid AND created_by = $3",
+    [orgId, importId, userId],
+  );
 }

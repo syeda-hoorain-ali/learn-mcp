@@ -17,6 +17,8 @@ export interface Forecast {
   method: string;
   /** The finished months it was fitted on, oldest first. */
   history: { month: string; revenue: number; orders: number }[];
+  /** This month, not finished: sales so far and the trend for the whole month. */
+  this_month?: { month: string; revenue_so_far: number; orders_so_far: number; estimate: number };
   forecast: Estimate[];
   total: { revenue: number; low: number; high: number; orders: number };
 }
@@ -34,6 +36,9 @@ function ForecastScreen({ result }: Screen<unknown>) {
         items={[
           { label: "Expected revenue", value: data.total.revenue, format: money, range: [data.total.low, data.total.high] },
           { label: "Expected orders", value: data.total.orders, format: "number" },
+          ...(data.this_month
+            ? [{ label: `${data.this_month.month} so far (not in the estimate)`, value: data.this_month.revenue_so_far, format: money }]
+            : []),
         ]}
       />
       <TimeChart

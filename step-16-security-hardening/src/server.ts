@@ -1,4 +1,5 @@
 import { McpServer, type AuthInfo } from "@modelcontextprotocol/server";
+import { SERVER_ICONS, SERVER_TITLE } from "./brand";
 import { env } from "cloudflare:workers";
 import { createAuth } from "./auth";
 import { guardTools } from "./auth/scopes";
@@ -47,7 +48,7 @@ export function createServer(tenant: Tenant): McpServer {
   const confirm = confirmer(codec, (id) => state.spendConfirmation(id));
 
   const server = new McpServer(
-    { name: "learn-mcp-step-16", version: "0.1.0" },
+    { name: "learn-mcp-step-16", version: "0.1.0", title: SERVER_TITLE, icons: SERVER_ICONS },
     // Every echoed requestState is checked before any handler sees it.
     { requestState: { verify: (state, ctx) => codec().verify(state, ctx) } },
   );

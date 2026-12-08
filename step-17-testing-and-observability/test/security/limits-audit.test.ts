@@ -1,7 +1,7 @@
 // Risks 5 and 6 in SECURITY.md: every call is recorded without secrets, and one
 // person can't flood the server with reads or searches.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { callTool, rpc } from "../client";
+import { callConfirmed, callTool, rpc } from "../client";
 import { useFakeDatabase } from "../fake-database";
 import { connect, signUp } from "../oauth";
 import { READS_PER_MINUTE, SEARCHES_PER_MINUTE } from "../../src/state/user-state";
@@ -29,11 +29,13 @@ describe("the audit log", () => {
     const lines = logged();
 
     await callTool("list_my_companies", {}, token);
-    await callTool("invite_member", { email: "secret-guest@example.com" }, token);
+    await callConfirmed("invite_member", { email: "secret-guest@example.com" }, token);
 
     const audit = lines.filter((l) => l.includes('"audit":"tool_call"')).map((l) => JSON.parse(l));
     expect(audit.map((a) => [a.tool, a.result])).toEqual([
       ["list_my_companies", "ok"],
+      // The first call asks the person to confirm and changes nothing.
+      ["invite_member", "refused_or_failed"],
       ["invite_member", "ok"],
     ]);
     expect(audit[0]).toMatchObject({ org: claims.org_id, user: user.userId, role: "admin" });

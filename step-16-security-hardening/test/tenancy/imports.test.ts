@@ -209,3 +209,52 @@ describe("failures", { timeout: 60_000 }, () => {
     expect(latest.structuredContent.import).toMatchObject({ status: "refused", saved: 0 });
   });
 });
+
+describe("a stalled import", { timeout: 60_000 }, () => {
+  /** Makes an import look quiet for an hour, as the database's owner. */
+  async function backdate(c: Company, importId: string) {
+    const db = asOwner(c.database);
+    await db.exec("BEGIN");
+    await db.rows("SELECT set_config('app.tenant_id', $1, true)", [c.orgId]);
+    await db.rows(
+      "UPDATE imports SET created_at = now() - interval '1 hour', queued_at = now() - interval '1 hour' WHERE org_id = $1 AND import_id = $2::uuid",
+      [c.orgId, importId],
+    );
+    await db.exec("COMMIT");
+  }
+
+  it("is resumed by the admin who started it: only the lost rows go back on the queue", async () => {
+    const id = await start(alpha, 60);
+    // The first message arrives; the second is lost on the way.
+    const [first] = queued.splice(0);
+    await deliver([first]);
+    expect(await callTool("resume_import", { import_id: id }, alpha.token)).toMatchObject({ isError: true });
+    await backdate(alpha, id);
+    expect(await status(id, alpha.token)).toMatchObject({ status: "stalled", saved: 50, not_written: 10 });
+
+    const resumed = await callTool("resume_import", { import_id: id }, alpha.token);
+    expect(resumed.structuredContent).toEqual({ import_id: id, queued_rows: 10 });
+    expect(queued.map((m) => m.rows.map((r) => r.n))).toEqual([[51, 52, 53, 54, 55, 56, 57, 58, 59, 60]]);
+    expect(queued[0]).toMatchObject({ orgId: alpha.orgId, userId: alpha.owner.userId, importId: id });
+    expect(await status(id, alpha.token)).toMatchObject({ status: "running" });
+    await deliver(queued);
+    expect(await status(id, alpha.token)).toMatchObject({ status: "finished", saved: 60 });
+    expect(await ordersOf(alpha, id)).toBe(60);
+  });
+
+  it("can't be resumed by another admin, by a member, or from another company", async () => {
+    const id = await start(alpha, 2);
+    queued.length = 0;
+    await backdate(alpha, id);
+    const helper = await secondAdmin(alpha);
+    const member = await signUp("clerk");
+    await addMember(member.userId, alpha.orgId, "member");
+    const { token: memberToken } = await connect(member, alpha.orgId);
+    for (const token of [helper.token, memberToken, beta.token]) {
+      const result = await callTool("resume_import", { import_id: id }, token);
+      expect(result.isError).toBe(true);
+    }
+    expect(queued).toEqual([]);
+    expect(await ordersOf(alpha, id)).toBe(0);
+  });
+});

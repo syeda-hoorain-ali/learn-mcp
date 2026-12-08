@@ -4,7 +4,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { vector } from "@electric-sql/pglite-pgvector";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { inCompany, type Query } from "../../src/db";
-import { customRange, periodRange } from "../../src/sales/dashboard";
+import { customRange, periodRange, salesForecast } from "../../src/sales/dashboard";
 import { applyMigrations } from "../../scripts/lib/migrate";
 import { MIGRATIONS, runnerFor } from "./database";
 import { toolsFor } from "./tools";
@@ -93,12 +93,32 @@ describe("get_sales_forecast", () => {
       expect(month.low).toBeLessThanOrEqual(month.revenue);
       expect(month.revenue).toBeLessThanOrEqual(month.high);
     }
-    // The first estimate is the month after the last one fitted.
-    const last = forecast.history.at(-1).month;
-    const next = new Date(`${last}-01T00:00:00Z`);
-    next.setUTCMonth(next.getUTCMonth() + 1);
+    // The first estimate is next month, and this month is given apart.
+    const now = new Date();
+    const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
     expect(forecast.forecast[0].month).toBe(next.toISOString().slice(0, 7));
+    expect(forecast.this_month.month).toBe(now.toISOString().slice(0, 7));
     expect(forecast.total.revenue).toBeCloseTo(forecast.forecast.reduce((s: number, m: { revenue: number }) => s + m.revenue, 0), 1);
+  });
+
+  it("starts next month, not the month after the last sale, and counts this month's sales so far", async () => {
+    const at = (date: string) => inCompany(query, "demo", (q) => salesForecast(q, "demo", on(date), 3));
+    const latest = await at("2099-01-01");
+    if (!latest || latest.too_little) throw new Error("the demo company should have a forecast");
+    const lastSale = latest.history.at(-1)!.month;
+    // A year after the last sale, the estimate still starts next month.
+    const lastMonth = new Date(`${lastSale}-01T00:00:00Z`);
+    const later = new Date(Date.UTC(lastMonth.getUTCFullYear() + 1, lastMonth.getUTCMonth(), 15));
+    const found = await at(later.toISOString().slice(0, 10));
+    if (!found || found.too_little) throw new Error("expected a forecast");
+    const next = new Date(Date.UTC(later.getUTCFullYear(), later.getUTCMonth() + 1, 1)).toISOString().slice(0, 7);
+    expect(found.forecast.map((m) => m.month)[0]).toBe(next);
+    expect(found.this_month).toMatchObject({ month: later.toISOString().slice(0, 7), revenue_so_far: 0, orders_so_far: 0 });
+    // The last sale's own month, taken as "today", counts its sales so far.
+    const during = await at(`${lastSale}-28`);
+    if (!during || during.too_little) throw new Error("expected a forecast");
+    expect(during.this_month.month).toBe(lastSale);
+    expect(during.this_month.orders_so_far).toBeGreaterThan(0);
   });
 
   it("refuses, and says why, for a company with too little history", async () => {

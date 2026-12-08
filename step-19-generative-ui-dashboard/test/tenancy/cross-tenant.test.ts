@@ -197,7 +197,7 @@ describe("the tenant router", () => {
 
 describe("KV keys", () => {
   it("keep each company's cached settings under its own name", async () => {
-    await callTool("update_company_settings", { currency: "USD" }, corp.token);
+    await callConfirmed("update_company_settings", { currency: "USD" }, corp.token);
     await callTool("get_company_settings", {}, corp.token);
     const mine = await callTool("get_company_settings", {}, alpha.token);
     expect(mine.structuredContent.currency).toBe("PKR");
@@ -209,9 +209,11 @@ describe("KV keys", () => {
     }
   });
 
-  it("are cleared by an update, so the new value shows at once", async () => {
+  it("are replaced by an update, so the new value shows at once", async () => {
     await callTool("get_company_settings", {}, beta.token);
-    await callTool("update_company_settings", { sales_threshold: 5 }, beta.token);
+    await callConfirmed("update_company_settings", { sales_threshold: 5 }, beta.token);
+    // The cached copy holds the new values, not the old ones and not nothing.
+    expect(await env.SETTINGS.get(`org:${beta.orgId}:settings`, "json")).toMatchObject({ sales_threshold: 5 });
     const after = await callTool("get_company_settings", {}, beta.token);
     expect(after.structuredContent).toMatchObject({ sales_threshold: 5, currency: "PKR" });
   });
@@ -446,7 +448,7 @@ describe("a company's life", { timeout: 30_000 }, () => {
   it("only lets the invited, verified person accept, and removes them at once", async () => {
     const guest = await signUp("guest");
     const thief = await signUp("thief");
-    const invited = await callTool("invite_member", { email: guest.email.toUpperCase() }, corp.token);
+    const invited = await callConfirmed("invite_member", { email: guest.email.toUpperCase() }, corp.token);
     expect(invited.isError, invited.content[0]?.text).toBeFalsy();
     const id = new URL(invited.structuredContent.link).searchParams.get("id")!;
 
@@ -484,11 +486,11 @@ describe("a company's life", { timeout: 30_000 }, () => {
     const deputy = await signUp("deputy");
     await addMember(deputy.userId, beta.orgId, "admin");
     const { token } = await connect(deputy, beta.orgId);
-    expect((await callTool("update_company_settings", { currency: "AED" }, token)).isError).toBeFalsy();
+    expect((await callConfirmed("update_company_settings", { currency: "AED" }, token)).isError).toBeFalsy();
     await env.AUTH_DB.prepare('UPDATE "member" SET "role" = \'member\' WHERE "userId" = ? AND "organizationId" = ?')
       .bind(deputy.userId, beta.orgId)
       .run();
-    const refused = await callTool("update_company_settings", { currency: "USD" }, token);
+    const refused = await callConfirmed("update_company_settings", { currency: "USD" }, token);
     expect(refused.content[0]?.text).toContain("403");
   });
 
@@ -513,5 +515,45 @@ describe("a company's life", { timeout: 30_000 }, () => {
       });
       expect(response.status, path).toBe(404);
     }
+  });
+});
+
+// A retried create_order through the Worker: the key is required, and it belongs
+// to one company only. Two copies arriving at once are kept apart by the advisory
+// lock in createOrder. These tests live here so that only one file builds the
+// companies.
+describe("create_order's idempotency key", () => {
+  const order = (key: string) => ({
+    customer: "Sunrise Mart",
+    items: [{ product: "A4 Paper Ream", quantity: 1 }],
+    idempotency_key: key,
+  });
+
+  it("is refused when the call sends no key", async () => {
+    const result = await rpc("tools/call", { name: "create_order", arguments: { customer: "Sunrise Mart", items: [{ product: "A4 Paper Ream", quantity: 1 }] } }, alpha.token);
+    expect(result.result.isError).toBe(true);
+    expect(JSON.stringify(result.result)).toContain("idempotency_key");
+  });
+
+  it("makes one order when the same call arrives twice at once", async () => {
+    const key = `key-${crypto.randomUUID()}`;
+    const [a, b] = await Promise.all([
+      callTool("create_order", order(key), alpha.token),
+      callTool("create_order", order(key), alpha.token),
+    ]);
+    expect(a.isError, a.content[0]?.text).toBeFalsy();
+    expect(b.isError, b.content[0]?.text).toBeFalsy();
+    expect(a.structuredContent.order_ref).toBe(b.structuredContent.order_ref);
+  });
+
+  it("stays inside its company", async () => {
+    const key = `key-${crypto.randomUUID()}`;
+    const mine = await callTool("create_order", order(key), alpha.token);
+    const theirs = await callTool("create_order", order(key), beta.token);
+    expect(mine.isError, mine.content[0]?.text).toBeFalsy();
+    expect(theirs.isError, theirs.content[0]?.text).toBeFalsy();
+    // Beta got its own order, not Alpha's.
+    const listed = await callTool("list_orders", { limit: 50, from: theirs.structuredContent.order_date }, beta.token);
+    expect(listed.structuredContent.orders.map((o: { order_ref: string }) => o.order_ref)).toContain(theirs.structuredContent.order_ref);
   });
 });

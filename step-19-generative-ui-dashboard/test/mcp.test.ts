@@ -21,7 +21,7 @@ describe("server", () => {
   });
 });
 
-const WRITES = ["add_policy_document", "add_to_draft", "approve_report", "generate_sales_report", "start_sales_report", "bulk_import_orders", "clear_draft", "create_order", "invite_member", "remove_member", "submit_draft", "update_company_playbook", "update_company_settings"];
+const WRITES = ["add_policy_document", "add_to_draft", "approve_report", "generate_sales_report", "start_sales_report", "bulk_import_orders", "clear_draft", "create_order", "invite_member", "remove_member", "resume_import", "submit_draft", "update_company_playbook", "update_company_settings"];
 
 describe("the tools", () => {
   it("only the named tools write, and none accepts SQL, a company or a user", async () => {
@@ -52,6 +52,7 @@ describe("the tools", () => {
       "list_recent_events",
       "open_order_form",
       "remove_member",
+      "resume_import",
       "search_sales_policy",
       "show_sales_dashboard",
       "start_sales_report",

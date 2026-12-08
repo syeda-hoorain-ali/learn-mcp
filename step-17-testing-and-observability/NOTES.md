@@ -30,7 +30,7 @@ On the third free Cloudflare account, like step 16. It is deployed from my compu
 npm test
 ```
 
-396 tests in all: 287 in the Workers runtime and 109 against Postgres. All pass.
+401 tests in all: 289 in the Workers runtime and 112 against Postgres. All pass.
 
 The Workers suite used to take about 6.5 minutes, because each test file started its own runtime (about 14 seconds each). With `isolate: false` the files share one runtime, which brought it to about 5 minutes. CI has a 30-minute limit so a slow run doesn't fail by mistake.
 
@@ -78,6 +78,12 @@ Claude 9 and 21 fail for the same reason: in a new chat with nothing before it, 
 - Small reading mistakes that still passed are noted in `MANUAL-PASS.md`. For example, Claude said a new shop's limit rises to 15% after three orders, which the policy doesn't say.
 
 The tool-set review (which tools overlap and what I decided) is at the end of `evals/MANUAL-PASS.md`.
+
+## Fixes after grading
+
+- **A stalled import can be resumed** (from step 16). An import keeps its rows (`015_import_rows_kept.sql`), and `resume_import` puts the rows never written back on the queue, for the admin who started it, after 30 quiet minutes. The consumer skips rows that already have a result, so nothing is saved twice.
+- **Settings and invitations ask first** (from step 16). `update_company_settings` and `invite_member` use the same confirmation as the destructive tools: the person types `save` or `invite`.
+- **Carried from steps 6 to 15:** settings cached for 60 seconds and rewritten on update, fourteen retrieval questions with seven answer checks, the policy search description, and the distributor's "No approval can raise this" rule. The retry tests moved into `cross-tenant.test.ts`.
 
 ## Screenshots
 

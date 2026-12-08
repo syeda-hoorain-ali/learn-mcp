@@ -109,6 +109,7 @@ describe("every write tool", () => {
     ["add_policy_document", { document: "returns", title: "Returns", text: "1. A rule." }],
     ["invite_member", { email: "x@example.com" }],
     ["remove_member", { email: "x@example.com" }],
+    ["resume_import", { import_id: "00000000-0000-4000-8000-000000000000" }],
   ];
 
   it("is refused over the limit, with when to try again, while reading still works", async () => {

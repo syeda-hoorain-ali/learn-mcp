@@ -43,7 +43,7 @@ An app that can't show forms gets a summary and a sealed token. The second call 
 npm test
 ```
 
-390 tests in all (281 in the Workers runtime and 109 against Postgres). The new ones for the threat model are in `test/security/`; the safe-retry and stuck-run fixes add tests to `db/test/` and `test/tenancy/`:
+399 tests in all (287 in the Workers runtime and 112 against Postgres). The new ones for the threat model are in `test/security/`; the safe-retry and stuck-run fixes add tests to `db/test/` and `test/tenancy/`:
 
 | File | Proves |
 | --- | --- |
@@ -57,6 +57,12 @@ npm test
 | `signup-limit.test.ts` | The eleventh sign-up an hour from one address is refused |
 
 I also added a test that the signing secret of a webhook is never returned or logged (`test/tenancy/events.test.ts`).
+
+## Fixes after grading
+
+- **A stalled import can be resumed.** An import now keeps its rows (`015_import_rows_kept.sql`), and `resume_import` puts the rows that were never written back on the queue. Only the admin who started it can resume it, and only after 30 quiet minutes, so rows still on their way aren't sent twice. Sending a row twice would do no harm anyway, because the consumer skips rows that already have a result.
+- **Settings and invitations ask first.** `update_company_settings` and `invite_member` now use the same confirmation as the destructive tools. A wrong currency or target changes every figure the company sees, and an invitation lets a new person read its data.
+- **Carried from steps 6 to 15:** settings are cached for 60 seconds and rewritten on update, the retrieval question set has fourteen questions with seven answer checks, the policy search description says a narrower rule wins, and the distributor's new-customer rule says no approval can raise it. The retry tests moved into `cross-tenant.test.ts`.
 
 ## Tested in Claude and ChatGPT
 
@@ -79,6 +85,8 @@ Claude used the form. ChatGPT used the two-call fallback.
 | `chatgpt-2.png` | ChatGPT's own prompt before it calls the removal tool |
 | `chatgpt-3.png` | ChatGPT asks for the address, then the server refuses a person who isn't in this company |
 | `refused.png` | A call with a made-up token is refused with 401 and a `WWW-Authenticate` line that points to sign-in |
+| `injection-test.png` | The injection test run: `npx vitest run test/security/injection.test.ts` |
+| `injection-test-2.png` | Its result: all 3 tests pass. The injected name reaches the model as data, can't cause a write, removal or replacement, and can't make a member do an admin's work |
 
 ## Limits
 

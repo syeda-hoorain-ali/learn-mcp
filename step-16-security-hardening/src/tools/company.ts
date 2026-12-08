@@ -96,19 +96,39 @@ export function registerCompanyTools(server: McpServer, services: CompanyService
     {
       title: "Update company settings",
       description:
-        "Change the connected company's settings. Only company admins may use it. Send only the settings the user asked to change.",
+        "Change the connected company's settings. Only company admins may use it. Send only the settings the user asked to change. The user confirms the change before it is saved.",
       inputSchema: z
-        .strictObject(settingsSchema.shape)
-        .partial()
-        .refine((input) => Object.keys(input).length > 0, "Give at least one setting to change"),
+        .strictObject({ ...settingsSchema.partial().shape, ...confirmationFields })
+        .refine(
+          (input) => Object.keys(input).some((key) => key in settingsSchema.shape),
+          "Give at least one setting to change",
+        ),
       outputSchema: settingsSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    async (input) => {
+    async (input, ctx) => {
       if (tenant.role !== "admin") return forbidden("change the company settings");
+      const { confirmation_token, typed_confirmation, ...changes } = input;
+      // The whole company's figures follow these settings, so the user sees the change first.
+      const gate = await confirm(
+        ctx,
+        {
+          tool: "update_company_settings",
+          args: changes,
+          summary: `This changes the company's settings for everyone in it: ${Object.entries(changes)
+            .map(([key, value]) => `${key} to ${value}`)
+            .join(", ")}.`,
+          word: "save",
+        },
+        { confirmation_token, typed_confirmation },
+      );
+      if (!gate.go) return gate.result;
       try {
-        const settings = await updateSettings(services.settings, input);
-        return reply(`Saved.\n${describeSettings(settings)}`, settings);
+        const settings = await updateSettings(services.settings, changes);
+        return reply(
+          `Saved. Other connections may see the old settings for up to a minute.\n${describeSettings(settings)}`,
+          settings,
+        );
       } catch (error) {
         return databaseError("save the settings", error, tenant);
       }
@@ -120,13 +140,26 @@ export function registerCompanyTools(server: McpServer, services: CompanyService
     {
       title: "Invite a member",
       description:
-        "Invite a person to the connected company by email. Only company admins may use it. The server sends no email: give the user the returned link to pass on. The person must be signed in with that verified email to accept.",
-      inputSchema: z.strictObject({ email, role: z.enum(["member", "admin"]).default("member") }),
+        "Invite a person to the connected company by email. Only company admins may use it. The server sends no email: give the user the returned link to pass on. The person must be signed in with that verified email to accept. The user confirms the invitation before it is made.",
+      inputSchema: z.strictObject({ email, role: z.enum(["member", "admin"]).default("member"), ...confirmationFields }),
       outputSchema: z.object({ email: z.string(), role: z.string(), link: z.string(), expires_on: z.string() }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
-    async (input) => {
+    async (input, ctx) => {
       if (tenant.role !== "admin") return forbidden("invite people");
+      const { confirmation_token, typed_confirmation, ...args } = input;
+      // An invitation gives a new person the company's data once accepted.
+      const gate = await confirm(
+        ctx,
+        {
+          tool: "invite_member",
+          args,
+          summary: `This invites ${input.email} to join the company as ${input.role}. Once they accept, they can see the company's data.`,
+          word: "invite",
+        },
+        { confirmation_token, typed_confirmation },
+      );
+      if (!gate.go) return gate.result;
       try {
         const result = await invite(await services.adapter(), tenant, input.email, input.role);
         if (result.outcome === "already_member") {
