@@ -18,5 +18,12 @@ if (process.argv.includes("--codes")) {
   console.table(result.rows);
   console.log(`Found in the top three: ${result.found} of ${result.answerable}`);
   console.log(`Abstained when it should: ${result.abstained} of ${result.offTopic}`);
-  if (result.found < result.answerable || result.abstained < result.offTopic) process.exitCode = 1;
+  console.log(`Answer checks passed: ${result.answered} of ${result.answerChecks}`);
+  if (
+    result.found < result.answerable ||
+    result.abstained < result.offTopic ||
+    result.answered < result.answerChecks
+  ) {
+    process.exitCode = 1;
+  }
 }

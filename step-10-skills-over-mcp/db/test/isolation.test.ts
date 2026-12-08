@@ -241,9 +241,9 @@ function operations(orgId: string): [string, (q: Query) => Promise<unknown>][] {
     ["list_orders", (q) => listOrders(q, orgId, {}, 50)],
     ["open_order_form", (q) => orderFormOptions(q, orgId)],
     ["list_orders filtered", (q) => listOrders(q, orgId, { customer: mine.customer, product: mine.product, from: "2026-01-01" }, 5)],
-    ["create_order", (q) => createOrder(q, orgId, "tester", { customer: mine.customer, items: [{ product: mine.product, quantity: 2 }] })],
-    ["create_order unknown customer", (q) => createOrder(q, orgId, "tester", { customer: "Nobody", items: [{ product: mine.product, quantity: 1 }] })],
-    ["create_order unknown product", (q) => createOrder(q, orgId, "tester", { customer: mine.customer, items: [{ product: "Nothing", quantity: 1 }] })],
+    ["create_order", (q) => createOrder(q, orgId, "tester", { customer: mine.customer, items: [{ product: mine.product, quantity: 2 }] }, crypto.randomUUID())],
+    ["create_order unknown customer", (q) => createOrder(q, orgId, "tester", { customer: "Nobody", items: [{ product: mine.product, quantity: 1 }] }, crypto.randomUUID())],
+    ["create_order unknown product", (q) => createOrder(q, orgId, "tester", { customer: mine.customer, items: [{ product: "Nothing", quantity: 1 }] }, crypto.randomUUID())],
   ];
 }
 

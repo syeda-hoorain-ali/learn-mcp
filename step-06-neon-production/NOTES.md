@@ -1,4 +1,6 @@
-**Live MCP URL:** https://learn-mcp-step-06.syeda-hoorain-ali.workers.dev/mcp
+**Live MCP URL:** https://learn-mcp-step-06.syeda-hoorain-ali5.workers.dev/mcp
+
+Moved to a second Cloudflare account on 2026-12-08, to stay inside the free plan's limits. The screenshots show the earlier address, `syeda-hoorain-ali.workers.dev`; the code and data are the same.
 
 # Step 06 notes
 
@@ -14,7 +16,7 @@ The database now keeps companies apart by itself with row level security. So if 
 | --- | --- |
 | `list_orders` | Orders newest first, a page at a time, filtered by date, customer or product |
 | `get_sales_summary` | Totals of orders, units and revenue by month, product or customer |
-| `create_order` | Records one order for the signed-in user's company. The only tool that writes |
+| `create_order` | Records one order for the signed-in user's company. The only tool that writes. It needs an `idempotency_key`, so a retry after a lost answer returns the order already saved instead of recording a second one |
 
 The tools from step 5 are still here. No tool accepts SQL, a company, a user or a price.
 
@@ -24,6 +26,7 @@ The tools from step 5 are still here. No tool accepts SQL, a company, a user or 
 - **Roles:** the Worker connects as `app_connector`, made in migration 005 with `NOBYPASSRLS`. It can read the sales and add orders. It can't update, delete, truncate or change tables. Only scripts on my computer use the owner role.
 - **Row-level security** is forced on every table with `org_id`, with the same `USING` and `WITH CHECK`. With no company set, a query sees nothing.
 - **One helper, `forTenant`,** opens a transaction, sets `app.tenant_id` from the verified sign-in, runs the queries and commits. The setting ends with the transaction.
+- **Retries:** the key is unique per company in the database (migration `090_order_idempotency.sql`, numbered high so the next steps' migrations still sort before it). The same key with a different order is refused, and the advisory lock makes a retry that arrives at the same time wait for the first.
 - **Errors and logs:** another company's customer gets the same answer as one that doesn't exist, and logs keep only error codes.
 - **Branches:** I used one Neon branch, `step-06`, as production. I didn't make a separate development branch. Tests run on a temporary Postgres in memory.
 

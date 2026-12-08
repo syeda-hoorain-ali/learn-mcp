@@ -161,16 +161,74 @@ export interface SavedOrder {
 
 const names = (rows: Record<string, unknown>[]) => rows.map((r) => String(r.name)).join("; ");
 
+const sum = (items: SavedOrder["items"]) =>
+  Math.round(items.reduce((total, l) => total + l.quantity * l.unit_price, 0) * 100) / 100;
+
+/** The order already saved with this key, and the hash of what it was for. */
+async function orderWithKey(
+  query: Query,
+  orgId: string,
+  key: string,
+): Promise<{ order: SavedOrder; hash: string | null } | null> {
+  const rows = await query(
+    `SELECT o.order_ref, o.order_date::text AS order_date, c.name AS customer,
+            p.name AS product, i.quantity::int AS quantity, i.unit_price::float8 AS unit_price,
+            o.request_hash
+     FROM orders o
+     JOIN customers c ON c.org_id = o.org_id AND c.customer_id = o.customer_id
+     JOIN order_items i ON i.org_id = o.org_id AND i.order_id = o.order_id
+     JOIN products p ON p.org_id = i.org_id AND p.product_id = i.product_id
+     WHERE o.org_id = $1 AND o.idempotency_key = $2
+     ORDER BY p.name`,
+    [orgId, key],
+  );
+  const [first] = rows;
+  if (!first) return null;
+  const items = rows.map((r) => ({ product: String(r.product), quantity: Number(r.quantity), unit_price: Number(r.unit_price) }));
+  const order = { order_ref: String(first.order_ref), order_date: String(first.order_date), customer: String(first.customer), items, total: sum(items) };
+  return { order, hash: first.request_hash === null ? null : String(first.request_hash) };
+}
+
+/** What an order is, whatever the capitals, spacing or order of its products. */
+async function fingerprint({ customer, items }: NewOrder): Promise<string> {
+  const lines = items.map((i) => [i.product.trim().toLowerCase(), i.quantity] as const).sort();
+  const text = JSON.stringify([customer.trim().toLowerCase(), lines]);
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// One new order per company at a time. The lock ends with the transaction.
+const lockOrders = (query: Query, orgId: string) =>
+  query("SELECT pg_advisory_xact_lock(hashtextextended('orders:' || $1::text, 0))", [orgId]);
+
 /**
  * Must run inside one transaction (forTenant does that). Everything is checked
- * before the first insert, and any error undoes the whole order.
+ * before the first insert, and any error undoes the whole order. A second call
+ * with the same idempotency key returns the order already saved, unless the key
+ * was used for a different order.
  */
 export async function createOrder(
   query: Query,
   orgId: string,
   userId: string,
   { customer, items }: NewOrder,
+  idempotencyKey: string,
 ): Promise<{ order: SavedOrder } | { problem: string }> {
+  const hash = await fingerprint({ customer, items });
+  // Locked first, so a retry that arrives at the same time waits, then finds the
+  // first call's order.
+  await lockOrders(query, orgId);
+  const earlier = await orderWithKey(query, orgId, idempotencyKey);
+  if (earlier) {
+    if (earlier.hash !== hash) {
+      return {
+        problem:
+          "That idempotency_key was already used for a different order. Send a new key for a new order, or the same key and the same order to retry.",
+      };
+    }
+    return { order: earlier.order };
+  }
+
   const customers = await query(
     `SELECT customer_id, name FROM customers
      WHERE org_id = $1 AND (lower(name) = lower($2) OR lower(email) = lower($2))
@@ -213,17 +271,15 @@ export async function createOrder(
     return { problem: `No product matches ${unknown.join(", ")}. Products: ${names(known)}.` };
   }
 
-  // One new order per company at a time, so two can't take the same number. The
-  // lock ends with the transaction.
-  await query("SELECT pg_advisory_xact_lock(hashtextextended('orders:' || $1::text, 0))", [orgId]);
+  // The lock taken above is still held, so two orders can't take the same number.
   const [inserted] = await query(
-    `INSERT INTO orders (org_id, customer_id, order_ref, order_date, created_by)
+    `INSERT INTO orders (org_id, customer_id, order_ref, order_date, created_by, idempotency_key, request_hash)
      SELECT $1::text, $2::int,
             'SO-' || (coalesce(max(substring(order_ref FROM '^SO-([0-9]{1,9})$')::int), 1000) + 1),
-            (now() AT TIME ZONE 'utc')::date, $3::text
+            (now() AT TIME ZONE 'utc')::date, $3::text, $4::text, $5::text
      FROM orders WHERE org_id = $1::text
      RETURNING order_id, order_ref, order_date::text AS order_date`,
-    [orgId, buyer.customer_id, userId],
+    [orgId, buyer.customer_id, userId, idempotencyKey, hash],
   );
   for (const { item, found } of lines) {
     // The price is copied from the catalog here. The caller never sends one.
@@ -246,7 +302,7 @@ export async function createOrder(
       order_date: String(inserted!.order_date),
       customer: String(buyer.name),
       items: saved,
-      total: Math.round(saved.reduce((sum, l) => sum + l.quantity * l.unit_price, 0) * 100) / 100,
+      total: sum(saved),
     },
   };
 }

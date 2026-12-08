@@ -1,4 +1,6 @@
-**Live MCP URL:** https://learn-mcp-step-07.syeda-hoorain-ali.workers.dev/mcp
+**Live MCP URL:** https://learn-mcp-step-07.syeda-hoorain-ali5.workers.dev/mcp
+
+Moved to a second Cloudflare account on 2026-12-08, to stay inside the free plan's limits. The screenshots show the earlier address, `syeda-hoorain-ali.workers.dev`; the code and data are the same.
 
 # Step 07 notes
 
@@ -26,6 +28,8 @@ The decision record, the list of places that touch company data and the test res
 
 - **Practice setup:** the enterprise database is a second database on the same Neon branch. A real enterprise customer should get its own Neon project.
 - **Currency:** changing it changes the label only. Stored amounts aren't converted.
+- **Settings cache:** an update writes the new values into KV at once, and a cached copy lasts at most 60 seconds, so a change shows everywhere within about a minute. The tool's answer says so.
+- **Orders:** `create_order` needs an `idempotency_key` (from step 6), and a key belongs to one company only.
 - **Connecting:** you choose an account, then a company if you have more than one, then allow the app.
 
 ## Screenshots

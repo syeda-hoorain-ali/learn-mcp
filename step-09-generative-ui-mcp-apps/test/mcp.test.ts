@@ -109,3 +109,14 @@ describe("the tools", () => {
     expect(JSON.stringify(result)).not.toContain("app_connector");
   });
 });
+
+describe("create_order's idempotency key", () => {
+  it("is required, so a call can't skip it", async () => {
+    const { result } = await rpc("tools/call", {
+      name: "create_order",
+      arguments: { customer: "A", items: [{ product: "B", quantity: 1 }] },
+    });
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result)).toContain("idempotency_key");
+  });
+});

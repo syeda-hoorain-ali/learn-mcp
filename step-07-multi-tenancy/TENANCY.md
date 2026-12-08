@@ -54,7 +54,7 @@ This server has tools only. It has had no resources or prompts since step 5.
 | Place | What it touches | How it gets the tenant context |
 | --- | --- | --- |
 | `answer_business_question`, `compare_designs`, `describe_schema` | Sales rows | The tenant router opens the company's database and sets the company for one transaction |
-| `list_orders`, `get_sales_summary`, `create_order` | Orders | Same. `create_order` also records the user |
+| `list_orders`, `get_sales_summary`, `create_order` | Orders | Same. `create_order` also records the user, and its idempotency key is unique per company, so one company's key never finds another's order |
 | `list_company_members` | D1 members | `orgId` from the context, admin only |
 | `list_my_companies` (new) | D1 memberships | `userId` from the context |
 | `get_company_settings`, `update_company_settings` (new) | A settings table in the company's database, cached in KV | Router, then `tenantKey(ctx, "settings")`. Update is admin only and clears the cache |
@@ -66,7 +66,7 @@ This server has tools only. It has had no resources or prompts since step 5.
 ## Known limits
 
 - **Invitations:** the server sends no email. Only a signed-in user whose **verified** email matches can accept. Password sign-up doesn't verify email, so for test accounts the server's owner marks it verified with a script.
-- **Settings cache:** KV can serve an old value for about a minute in other locations. Settings never decide who has access.
+- **Settings cache:** an update writes the new values into the company's KV key, and a copy lasts at most 60 seconds. KV can still serve an old value for about a minute in other locations. Settings never decide who has access.
 - **Removal:** access is checked on every request, so it ends at once, although the old token has not yet expired.
 
 ## Test results

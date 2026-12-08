@@ -26,8 +26,11 @@ export interface SettingsStore {
   cache: KVNamespace;
 }
 
-// A copy never lives longer than this, even if clearing it failed.
-const CACHE_SECONDS = 300;
+// A copy never lives longer than this (Workers KV's shortest), even if writing
+// the new one failed, or a read that began before a change wrote the old values
+// back just after it. KV itself takes up to a minute to show a change in every
+// location, so a change is seen everywhere within about a minute either way.
+const CACHE_SECONDS = 60;
 
 async function read(query: Query, orgId: string): Promise<Settings> {
   const [row] = await query(
@@ -73,6 +76,8 @@ export async function updateSettings(
     );
     return next;
   });
-  await cache.delete(tenantKey(tenant, "settings"));
+  // The new values replace the copy, so the next read here has them without
+  // going to the database.
+  await cache.put(tenantKey(tenant, "settings"), JSON.stringify(saved), { expirationTtl: CACHE_SECONDS });
   return saved;
 }

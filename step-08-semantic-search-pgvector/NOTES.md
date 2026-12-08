@@ -1,4 +1,6 @@
-**Live MCP URL:** https://learn-mcp-step-08.syeda-hoorain-ali.workers.dev/mcp
+**Live MCP URL:** https://learn-mcp-step-08.syeda-hoorain-ali5.workers.dev/mcp
+
+Moved to a second Cloudflare account on 2026-12-08, to stay inside the free plan's limits. The screenshots show the earlier address, `syeda-hoorain-ali.workers.dev`; the code and data are the same.
 
 **Project defence video:** https://youtu.be/iDNi1td2LQA
 
@@ -22,8 +24,9 @@ The tools from step 7 are still here.
 
 Details are in [SEARCH.md](SEARCH.md).
 
-- **Found in the top three:** 10 of 10 with `bge-m3`.
+- **Found in the top three:** 12 of 12 with `bge-m3`.
 - **Abstained when it should:** 2 of 2.
+- **Answer checks:** 7 of 7 (see below).
 - **Threshold:** 0.5 for policies, 0.6 for products.
 
 ## Screenshots
@@ -45,6 +48,8 @@ testuser1 owns an enterprise company and used Claude. testuser2 owns a shared co
 It checks which rules come back, not what the model then says. In `chatgpt.png` the right rules were returned, but the answer suggests the owner's approval would allow 15% for a new customer. The rules limit a new customer to 5%, and don't say approval changes that. A person still has to read answers that matter.
 
 I then added "No approval can raise this." to the distributor's discount rule and loaded it again. ChatGPT now answers that even the owner can't approve more (`chatgpt-3.png`), and the question set still scores 10 of 10 and 2 of 2.
+
+So the set now also checks answers. Seven questions have an `answer` with the reply a person expects and the facts that decide it (`needs`, and `never` for the old memo's 25%). The run fails unless the rules given to the model hold every needed fact. One new question is the trap itself: "Can the owner approve more than 5% off for a new customer?" (the answer is no). The `search_sales_policy` description also tells the model that a narrower rule wins over a general one, and that a rule no approval can change can't be raised. The check can't read the model's reply, so the `reply` lines are what I compare against in the manual pass.
 
 ## Run it locally
 

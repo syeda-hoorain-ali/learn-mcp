@@ -11,7 +11,7 @@
   "vars": {
     // The public address of this Worker. Sign-in links and token checks are
     // built from it. For local development, .dev.vars overrides it.
-    "BASE_URL": "https://learn-mcp-step-06.syeda-hoorain-ali.workers.dev",
+    "BASE_URL": "https://learn-mcp-step-06.syeda-hoorain-ali5.workers.dev",
     // The only hosts we fetch a client's metadata document from.
     "CIMD_ALLOWED_HOSTS": "claude.ai,chatgpt.com"
   },
@@ -21,7 +21,7 @@
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
-      "id": "cef7e822a3794ec086981c20e8e68afb"
+      "id": "2d383d7132a444b081a10d1d7f2e3f1d"
     }
   ],
   // D1 holds only sign-in data: users, sessions, companies and OAuth clients.
@@ -30,7 +30,7 @@
     {
       "binding": "AUTH_DB",
       "database_name": "learn-mcp-step-06-auth",
-      "database_id": "d03d734a-6376-4ac5-b8e8-b4bf15a692e2",
+      "database_id": "49448015-b755-45d1-ac3e-931fde6a7a52",
       "migrations_dir": "migrations"
     }
   ]

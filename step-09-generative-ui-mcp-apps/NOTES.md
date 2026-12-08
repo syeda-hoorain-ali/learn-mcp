@@ -1,4 +1,6 @@
-**Live MCP URL:** https://learn-mcp-step-09.syeda-hoorain-ali.workers.dev/mcp
+**Live MCP URL:** https://learn-mcp-step-09.syeda-hoorain-ali5.workers.dev/mcp
+
+Moved to a second Cloudflare account on 2026-12-08, to stay inside the free plan's limits. The screenshots show the earlier address, `syeda-hoorain-ali.workers.dev`; the code and data are the same.
 
 # Step 09 notes
 
@@ -19,6 +21,7 @@ Each tool still returns text, so an app without screens keeps working. Only the 
 ## Decisions
 
 - **A separate tool opens the form.** `create_order` saves at once, so it can't be what opens an empty form.
+- **One idempotency key per form.** The form sends the same `idempotency_key` on every save, so a double press or a retry can't record a second order.
 - **Nothing is saved without a review step.** If the answer to a save is unclear, the form doesn't offer to save again.
 - **No `<form>` element.** A host's frame may block form submission.
 - **Pages load nothing from outside** and hold no company's data. Each is one HTML file of about 460 KB, mostly React and the MCP Apps library.

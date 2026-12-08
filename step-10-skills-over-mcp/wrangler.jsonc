@@ -15,7 +15,7 @@
   "vars": {
     // The public address of this Worker. Sign-in links and token checks are
     // built from it. For local development, .dev.vars overrides it.
-    "BASE_URL": "https://learn-mcp-step-10.syeda-hoorain-ali.workers.dev",
+    "BASE_URL": "https://learn-mcp-step-10.syeda-hoorain-ali5.workers.dev",
     // The only hosts we fetch a client's metadata document from.
     "CIMD_ALLOWED_HOSTS": "claude.ai,chatgpt.com"
   },
@@ -27,24 +27,24 @@
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
-      "id": "750de04efc9a41e9aaefb9fbc525a256"
+      "id": "5835843c16d94f5ab20608f46ca82bdf"
     },
     // The enterprise company's own database.
     {
       "binding": "HYPERDRIVE_ENTERPRISE",
-      "id": "319dafb8a7124814978472c809bb2ff0"
+      "id": "8c20920b7238487db758a390cf4c0317"
     }
   ],
   // Each company's settings, cached under org:<orgId>:settings.
   // Created with: npx wrangler kv namespace create learn-mcp-step-10-settings
-  "kv_namespaces": [{ "binding": "SETTINGS", "id": "bca099e805154fa1b6235e421a904329" }],
+  "kv_namespaces": [{ "binding": "SETTINGS", "id": "54fab9348be24f36bce3e14bd6276155" }],
   // D1 holds only sign-in data: users, sessions, companies and OAuth clients.
   // Created with: npx wrangler d1 create learn-mcp-step-10-auth
   "d1_databases": [
     {
       "binding": "AUTH_DB",
       "database_name": "learn-mcp-step-10-auth",
-      "database_id": "76ae6752-7c99-4f66-b32c-d4728767b93e",
+      "database_id": "1ae4d2d3-865a-4086-8808-e87edd5b3557",
       "migrations_dir": "migrations"
     }
   ]
