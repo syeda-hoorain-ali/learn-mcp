@@ -9,5 +9,5 @@
   // Notes live in Workers KV, which every copy of the Worker can read. This
   // namespace belongs to this step only. Its id is an address, not a secret.
   // Created with: npx wrangler kv namespace create learn-mcp-step-02-notes
-  "kv_namespaces": [{ "binding": "NOTES", "id": "309cd9b2197e443b978dd3b6e9df0d31" }]
+  "kv_namespaces": [{ "binding": "NOTES", "id": "305d3eda90ba4832bc2f1ad902983c05" }]
 }

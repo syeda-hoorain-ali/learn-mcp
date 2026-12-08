@@ -11,21 +11,21 @@
   "vars": {
     // The public address of this Worker. Sign-in links and token checks are
     // built from it. For local development, .dev.vars overrides it.
-    "BASE_URL": "https://learn-mcp-step-04.syeda-hoorain-ali.workers.dev",
+    "BASE_URL": "https://learn-mcp-step-04.syeda-hoorain-ali5.workers.dev",
     // The only hosts we fetch a client's metadata document from.
     "CIMD_ALLOWED_HOSTS": "claude.ai,chatgpt.com"
   },
   // Notes live in Workers KV, which every copy of the Worker can read. This step
   // has its own namespace. Its id is an address, not a secret.
   // Created with: npx wrangler kv namespace create learn-mcp-step-04-notes
-  "kv_namespaces": [{ "binding": "NOTES", "id": "63b3a25b0e3d4cc5a718a4f61eefe6f4" }],
+  "kv_namespaces": [{ "binding": "NOTES", "id": "6c46cae537d14fbfbd8eec0daf2d8290" }],
   // D1 holds only sign-in data: users, sessions, companies and OAuth clients.
   // Created with: npx wrangler d1 create learn-mcp-step-04-auth
   "d1_databases": [
     {
       "binding": "AUTH_DB",
       "database_name": "learn-mcp-step-04-auth",
-      "database_id": "2f66d4a5-9b15-4b11-b24d-4c7fd1c254fd",
+      "database_id": "fa37883b-483f-40ad-a217-313a822096d1",
       "migrations_dir": "migrations"
     }
   ]

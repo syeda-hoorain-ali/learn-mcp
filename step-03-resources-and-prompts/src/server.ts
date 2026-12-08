@@ -1,4 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/server";
+import { SERVER_ICONS, SERVER_TITLE } from "./brand";
 import { env } from "cloudflare:workers";
 import { registerSummarizeNotes } from "./prompts/summarize-notes";
 import { registerNoteResources } from "./resources/notes";
@@ -17,7 +18,7 @@ import { registerListNotes } from "./tools/list-notes";
 // it (see index.ts). A client should read resources/list again when it needs
 // the current notes, not wait for this notice.
 export function createServer(onNoteListChanged: () => void): McpServer {
-  const server = new McpServer({ name: "learn-mcp-step-03", version: "0.1.0" });
+  const server = new McpServer({ name: "learn-mcp-step-03", version: "0.1.0", title: SERVER_TITLE, icons: SERVER_ICONS });
 
   // Tools: the model decides when to call them.
   registerListNotes(server, env.NOTES);

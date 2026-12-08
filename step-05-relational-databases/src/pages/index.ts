@@ -219,6 +219,7 @@ export function renderPage(pathname: string): Response | null {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>${page.title}</title>
+<link rel="icon" href="/icon.svg">
 <style nonce="${nonce}">${STYLES}</style>
 <body>${page.body}
 <script nonce="${nonce}">${COMMON}${page.script}</script>
@@ -229,7 +230,7 @@ export function renderPage(pathname: string): Response | null {
     headers: {
       "content-type": "text/html; charset=utf-8",
       "cache-control": "no-store",
-      "content-security-policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
+      "content-security-policy": `default-src 'none'; img-src 'self'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
       // The address holds sign-in details, so don't pass it to other sites.
       "referrer-policy": "no-referrer",
       "x-content-type-options": "nosniff",

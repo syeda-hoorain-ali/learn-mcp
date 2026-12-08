@@ -1,4 +1,6 @@
-**Live MCP URL:** https://learn-mcp-step-03.syeda-hoorain-ali.workers.dev/mcp
+**Live MCP URL:** https://learn-mcp-step-03.syeda-hoorain-ali5.workers.dev/mcp
+
+Moved to a second Cloudflare account on 2026-12-08, to stay inside the free plan's limits. The screenshots show the earlier address, `syeda-hoorain-ali.workers.dev`; the code and data are the same.
 
 # Step 03 notes
 

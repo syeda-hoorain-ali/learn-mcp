@@ -1,4 +1,5 @@
 import { McpServer, type AuthInfo } from "@modelcontextprotocol/server";
+import { SERVER_ICONS, SERVER_TITLE } from "./brand";
 import { env } from "cloudflare:workers";
 import { registerSummarizeNotes } from "./prompts/summarize-notes";
 import { registerNoteResources } from "./resources/notes";
@@ -23,7 +24,7 @@ export function tenantFrom(authInfo: AuthInfo | undefined): Tenant {
 // Step 3 told listening clients when the note list changed. That message went to
 // every listener, including other companies', so it is gone.
 export function createServer(tenant: Tenant): McpServer {
-  const server = new McpServer({ name: "learn-mcp-step-04", version: "0.1.0" });
+  const server = new McpServer({ name: "learn-mcp-step-04", version: "0.1.0", title: SERVER_TITLE, icons: SERVER_ICONS });
   const notes = noteScope(env.NOTES, tenant);
 
   // Tools: the model decides when to call them.

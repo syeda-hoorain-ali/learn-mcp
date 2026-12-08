@@ -10,5 +10,5 @@
   // step has its own namespace, so step 02's notes are left alone. Its id is an
   // address, not a secret.
   // Created with: npx wrangler kv namespace create learn-mcp-step-03-notes
-  "kv_namespaces": [{ "binding": "NOTES", "id": "798296b8d07946389da35434ec8d8e51" }]
+  "kv_namespaces": [{ "binding": "NOTES", "id": "62a3453eaeb241f7bfe24df6ca71fa4f" }]
 }
