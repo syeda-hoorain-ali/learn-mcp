@@ -36,12 +36,6 @@ const databases = new Map<string, Promise<PGlite>>();
 // else waits their turn.
 const holders = new Map<string, { client: string; ended: Promise<void>; end: () => void }>();
 
-async function turn(database: string, client: string) {
-  for (let held = holders.get(database); held && held.client !== client; held = holders.get(database)) {
-    await held.ended;
-  }
-}
-
 function note(database: string, client: string, sql: string) {
   if (sql === "BEGIN") {
     let end!: () => void;
@@ -59,8 +53,11 @@ export async function testNeon(request: { json(): Promise<unknown> }): Promise<R
   let db = databases.get(database);
   if (!db) databases.set(database, (db = create()));
   const connection = await db;
-  await turn(database, client);
-  // Taken before the first await below, so nobody slips in between.
+  // The wait is written out here, so that whoever finds the database free takes
+  // it with no await in between, and no second waiter can slip in.
+  for (let held = holders.get(database); held && held.client !== client; held = holders.get(database)) {
+    await held.ended;
+  }
   if (sql === "BEGIN") note(database, client, sql);
   try {
     if (owner) {

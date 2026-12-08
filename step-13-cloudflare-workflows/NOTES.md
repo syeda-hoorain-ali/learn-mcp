@@ -46,9 +46,20 @@ A failed step is retried 4 times with growing delays. If it still fails, the rep
 ## Limits
 
 - At most 4,000 orders in a year, to stay within the free plan.
-- Each call to `start_sales_report` makes a new report. In the ChatGPT test, the company got two 2026 reports 8 seconds apart; the chat showed only the second. The first was left waiting for approval.
+- In the ChatGPT test, the company got two 2026 reports 8 seconds apart; the chat showed only the second. Since then, asking again for a year whose report is still being built returns that report instead of starting another, and a report whose run never started is marked failed instead of staying "running".
+
+## Fixes carried forward from steps 6 to 10
+
+On 2026-12-08 I brought the later fixes from steps 6 to 10 into this step:
+
+- **Orders can be retried safely (step 6).** `create_order` needs an `idempotency_key`. A retry with the same key and order returns the order already saved, the same key with a different order is refused, and a key belongs to one company only (migration `090_order_idempotency.sql`, numbered high so this step's own migrations still sort before it). `submit_draft` keeps using the draft's id the same way.
+- **One key per order form (step 9).** The form sends the same key on every save, so a double press can't record a second order.
+- **Settings cache (step 7).** An update writes the new values into KV instead of deleting the copy, and a copy lasts at most 60 seconds. The tool's answer says other connections may see the old settings for up to a minute.
+- **Answer checks (step 8).** The question set has 14 questions, and 7 also check that the rules given to the model hold the facts the right answer needs. The distributor's new-customer discount now says "No approval can raise this", and the `search_sales_policy` description says a narrower rule wins and a no-approval rule can't be raised.
 
 ## Tests
+
+On 2026-12-08, after the fixes above: typecheck passes, 194 tests in the Workers runtime and 110 database tests. This step's test stand-in for Neon queues transactions, so the cross-tenant suite also sends the same `create_order` twice at once and checks that one order is saved.
 
 On 2026-12-05: typecheck passes, 185 tests in the Workers runtime and 103 database tests. `test/tenancy/reports.test.ts` runs the real Workflow engine: it demotes and removes the approver between approval and publish, removes the starter, makes a step fail twice and then succeed, makes a step fail for good, and times out the approval.
 

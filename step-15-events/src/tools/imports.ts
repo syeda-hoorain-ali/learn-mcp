@@ -4,7 +4,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { COLUMNS, MAX_CHARS, MAX_ROWS, parseCsv } from "../imports/csv";
 import { ROWS_PER_MESSAGE, type ImportMessage } from "../imports/message";
-import { createImport, importStatus, refuseImport, type ImportStatus } from "../imports/store";
+import { createImport, importStatus, refuseImport, STALLED_AFTER_MINUTES, type ImportStatus } from "../imports/store";
 import type { Tenant } from "../tenant";
 import { tenantEnvelope } from "../tenancy/names";
 import { databaseError, forbidden, toolError } from "./results";
@@ -14,7 +14,7 @@ const statusSchema = z.object({
   import: z
     .object({
       import_id: z.string(),
-      status: z.enum(["running", "finished", "refused"]),
+      status: z.enum(["running", "finished", "refused", "stalled"]),
       total_rows: z.number(),
       saved: z.number(),
       failed: z.number(),
@@ -32,6 +32,9 @@ function describe(found: ImportStatus): string {
     `Import ${found.import_id}: ${status}. ${saved} of ${total} rows saved as orders, ${failed} failed, ${left} not written.`,
     ...(found.refused_reason ? [found.refused_reason] : []),
     ...(status === "running" ? ["It is still working. Check again in a little while, not straight away."] : []),
+    ...(status === "stalled"
+      ? [`Stopped: nothing has changed for ${STALLED_AFTER_MINUTES} minutes, so the ${left} rows not written were lost, for example because the Worker stopped before they were queued. Import those rows again.`]
+      : []),
     ...found.failures.map(
       (f) => `- ${f.count} row(s): ${f.reason} (row ${f.rows.join(", ")}${f.count > f.rows.length ? ", …" : ""})`,
     ),
@@ -103,7 +106,7 @@ export function registerImportTools(
     {
       title: "Check a bulk import",
       description:
-        "Show how far one of the user's own bulk imports has got: rows saved, rows failed with reasons, and whether it is finished. Without import_id, shows the user's latest import.",
+        "Show how far a bulk import has got: rows saved, rows failed with reasons, and whether it is finished, still running or stalled (its remaining rows were lost, so import them again). An admin sees any import of the company, other users only their own. Without import_id, shows the latest one.",
       inputSchema: z.strictObject({
         import_id: z.uuid().optional().describe("The id bulk_import_orders returned."),
       }),
@@ -112,7 +115,7 @@ export function registerImportTools(
     },
     async ({ import_id }) => {
       try {
-        const found = await db((query) => importStatus(query, orgId, userId, import_id));
+        const found = await db((query) => importStatus(query, orgId, userId, import_id, role === "admin"));
         const text = found
           ? describe(found)
           : import_id

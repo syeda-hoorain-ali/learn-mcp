@@ -3,7 +3,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { APPROVAL, yearSchema, type ReportParams } from "../reports/params";
-import { STATUSES, createReport, endReport, findReport, type Report } from "../reports/store";
+import { STATUSES, createReport, endReport, findReport, openReportFor, type Report } from "../reports/store";
 import { summarySchema } from "../reports/summary";
 import type { Tenant } from "../tenant";
 import { tenantEnvelope, tenantKey } from "../tenancy/names";
@@ -28,6 +28,10 @@ const NOT_FOUND = "There is no report with that id that you can see.";
 // States of a run that will never move again.
 const DEAD = new Set(["errored", "terminated"]);
 const STOPPED = "The run stopped before finishing. Nothing was published. Start a new report.";
+const NO_RUN = "Its run never started. Start a new report.";
+// The tool saves the report just before it creates the run, so a run that is
+// missing a moment after the report was saved is not yet a lost one.
+const GRACE_MS = 60_000;
 
 function describe(report: Report, role: Tenant["role"]): string {
   const { status, year, progress, reason, summary } = report;
@@ -70,8 +74,15 @@ export function registerReportTools(
       const { status } = await (await workflow.get(found.report_id)).status();
       if (!DEAD.has(status)) return found;
     } catch (error) {
-      console.error(`${tenantKey(tenant, "error")} Could not read a run: ${(error as Error).name}`);
-      return found;
+      // A run that doesn't exist will never move: the Worker stopped between
+      // saving the report and creating the run. Any other error may pass.
+      const lost = String((error as Error).message).includes("not_found");
+      if (!lost || Date.now() - Date.parse(found.created_at) < GRACE_MS) {
+        console.error(`${tenantKey(tenant, "error")} Could not read a run: ${(error as Error).name}`);
+        return found;
+      }
+      await db((query) => endReport(query, orgId, found.report_id, "failed", NO_RUN));
+      return db((query) => findReport(query, orgId, { reportId: found.report_id, ownedBy }));
     }
     await db((query) => endReport(query, orgId, found.report_id, "failed", STOPPED));
     return db((query) => findReport(query, orgId, { reportId: found.report_id, ownedBy }));
@@ -82,19 +93,37 @@ export function registerReportTools(
     {
       title: "Start a year-end sales report",
       description:
-        "Start building the company's sales report for one calendar year: totals by month and the top products and customers. It answers at once with a run id and works in the background; follow it with get_report_status. A company admin must approve it before it is published. Each call starts another report, so never repeat a call that returned an id.",
+        "Start building the company's sales report for one calendar year: totals by month and the top products and customers. It answers at once with a run id and works in the background; follow it with get_report_status. A company admin must approve it before it is published. Calling it again for the same year while that report is still open returns the open one instead of starting another.",
       inputSchema: z.strictObject({ year: yearSchema.describe("The calendar year to report on, such as 2025.") }),
       outputSchema: z.object({ run_id: z.string(), year: z.number() }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async ({ year }) => {
       const reportId = crypto.randomUUID();
+      const opened = (text: string, id: string) => ({
+        content: [{ type: "text" as const, text: `Report ${id} for ${year} ${text}. Use get_report_status to follow it.` }],
+        structuredContent: { run_id: id, year },
+      });
+      let raced: string | null;
       try {
-        // Recorded first, so the run always finds its report.
-        await db((query) => createReport(query, orgId, userId, reportId, year));
+        // A report for the same year that is still being built is returned, after checking that its
+        // run is alive: one that died is closed, and a new one is started.
+        const earlier = await db((query) => openReportFor(query, orgId, userId, year));
+        if (earlier && (await look(earlier))?.status === "running") {
+          return opened("is already open, so no second one was started", earlier);
+        }
+        // Recorded first, so the run always finds its report. The lock inside
+        // openReportFor is held until this transaction ends.
+        raced = await db(async (query) => {
+          const again = await openReportFor(query, orgId, userId, year);
+          if (again && again !== earlier) return again;
+          await createReport(query, orgId, userId, reportId, year);
+          return null;
+        });
       } catch (error) {
         return databaseError("start the report", error, tenant);
       }
+      if (raced) return opened("is already open, so no second one was started", raced);
       try {
         await workflow.create({ id: reportId, params: { ...tenantEnvelope(tenant), reportId, year } });
       } catch (error) {
@@ -102,15 +131,7 @@ export function registerReportTools(
         await db((query) => endReport(query, orgId, reportId, "failed", "Its run couldn't be started.")).catch(() => {});
         return toolError("Could not start the report just now. Try again shortly.");
       }
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: `Report ${reportId} for ${year} started. Use get_report_status to follow it.`,
-          },
-        ],
-        structuredContent: { run_id: reportId, year },
-      };
+      return opened("started", reportId);
     },
   );
 

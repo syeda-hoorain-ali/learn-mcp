@@ -39,6 +39,30 @@ export async function countOrders(query: Query, orgId: string, from: number, to:
   return Number(found!.orders);
 }
 
+/**
+ * This user's report for these years that is still being built or waiting for
+ * its starter to confirm, if any. One that is ready and waits for approval is
+ * not returned: asking again after that means the user wants a fresh one. Takes a lock
+ * first, so two calls at once can't both find none and each start one.
+ */
+export async function openReportFor(
+  query: Query,
+  orgId: string,
+  userId: string,
+  year: number,
+  toYear: number | null,
+): Promise<string | null> {
+  await query("SELECT pg_advisory_xact_lock(hashtextextended('reports:' || $1::text || ':' || $2::text, 0))", [orgId, userId]);
+  const [found] = await query(
+    `SELECT report_id::text FROM reports
+     WHERE org_id = $1 AND created_by = $2 AND year = $3 AND to_year IS NOT DISTINCT FROM $4::int
+       AND status IN ('awaiting_confirmation', 'running')
+     ORDER BY created_at DESC LIMIT 1`,
+    [orgId, userId, year, toYear],
+  );
+  return found ? String(found.report_id) : null;
+}
+
 /** Records a report. With `question`, it waits for its starter to confirm it. */
 export async function createReport(
   query: Query,

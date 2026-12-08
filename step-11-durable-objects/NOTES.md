@@ -5,7 +5,7 @@
 ## In my words
 
 In this step i added option to draft orders, now claude can build an order over many messages, and user can submit it when it looks right. Until then the draft waits in a Durable Object that belongs to that one user and company.
-The same object counts how many times a user changes something. It also have a rate limit of 2 request per minute.
+The same object counts how many times a user changes something. It also have a rate limit of 20 request per minute.
 The orders themselves are still in Neon. The Durable Object only keeps the draft and the count. If user submit the same draft twice, it get the same order back, not two.
 
 ## Where it runs
@@ -34,7 +34,18 @@ Steps 11 on are on a second free Cloudflare account, because the first one had u
 
 Each change sets an alarm 24 hours ahead. When it fires on an untouched draft, the object deletes its storage. With no requests and no alarm due, an object isn't running at all; its storage waits.
 
+## Fixes carried forward from steps 6 to 10
+
+On 2026-12-08 I brought the later fixes from steps 6 to 10 into this step:
+
+- **Orders can be retried safely (step 6).** `create_order` needs an `idempotency_key`. A retry with the same key and order returns the order already saved, the same key with a different order is refused, and a key belongs to one company only (migration `090_order_idempotency.sql`, numbered high so this step's own migrations still sort before it). `submit_draft` keeps using the draft's id the same way.
+- **One key per order form (step 9).** The form sends the same key on every save, so a double press can't record a second order.
+- **Settings cache (step 7).** An update writes the new values into KV instead of deleting the copy, and a copy lasts at most 60 seconds. The tool's answer says other connections may see the old settings for up to a minute.
+- **Answer checks (step 8).** The question set has 14 questions, and 7 also check that the rules given to the model hold the facts the right answer needs. The distributor's new-customer discount now says "No approval can raise this", and the `search_sales_policy` description says a narrower rule wins and a no-approval rule can't be raised.
+
 ## Tests
+
+On 2026-12-08, after the fixes above: typecheck passes, 159 tests in the Workers runtime and 87 database tests. The "two calls at once" test is left out: this step's test database shares one connection, so it can't run two transactions side by side.
 
 On 2026-12-04: typecheck passes, 156 tests in the Workers runtime and 83 database tests. `test/user-state.test.ts` sends 50 calls at the same moment and exactly 20 pass.
 

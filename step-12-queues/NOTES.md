@@ -17,7 +17,7 @@ On the second free Cloudflare account, like step 11. It is deployed from my comp
 | Piece | Where | What it does |
 | --- | --- | --- |
 | `bulk_import_orders` | `src/tools/imports.ts` | Admins only. Checks the header and size, records the import, queues the rows in messages of 50 and answers with an import id |
-| `get_import_status` | `src/tools/imports.ts` | Rows saved, failed with reasons and not written, for the user's own imports |
+| `get_import_status` | `src/tools/imports.ts` | Rows saved, failed with reasons and not written. An admin sees any import of the company, others their own. `stalled` if rows were lost |
 | Consumer | `src/imports/consumer.ts` | Checks the user's membership and role, then saves each message in one transaction |
 | Dead-letter consumer | `src/imports/consumer.ts` | Marks given-up rows failed, so the import still finishes |
 | Two tables | `db/migrations/010_imports.sql` | `imports` and `import_rows`, with forced row-level security |
@@ -42,7 +42,18 @@ On the second free Cloudflare account, like step 11. It is deployed from my comp
 
 `bulk_import_orders` would no longer take the CSV as text. A first call would return a short-lived pre-signed upload URL for R2, under a key such as `org:<orgId>:imports:<importId>.csv` built from the verified company. The client would send the file there directly, and a second step would read it in the background and queue the rows. The file would never pass through the model, so the size limit could be much higher. The role check and the checks in the consumer would stay.
 
+## Fixes carried forward from steps 6 to 10
+
+On 2026-12-08 I brought the later fixes from steps 6 to 10 into this step:
+
+- **Orders can be retried safely (step 6).** `create_order` needs an `idempotency_key`. A retry with the same key and order returns the order already saved, the same key with a different order is refused, and a key belongs to one company only (migration `090_order_idempotency.sql`, numbered high so this step's own migrations still sort before it). `submit_draft` keeps using the draft's id the same way.
+- **One key per order form (step 9).** The form sends the same key on every save, so a double press can't record a second order.
+- **Settings cache (step 7).** An update writes the new values into KV instead of deleting the copy, and a copy lasts at most 60 seconds. The tool's answer says other connections may see the old settings for up to a minute.
+- **Answer checks (step 8).** The question set has 14 questions, and 7 also check that the rules given to the model hold the facts the right answer needs. The distributor's new-customer discount now says "No approval can raise this", and the `search_sales_policy` description says a narrower rule wins and a no-approval rule can't be raised.
+
 ## Tests
+
+On 2026-12-08, after the fixes above: typecheck passes, 173 tests in the Workers runtime and 104 database tests. The "two calls at once" test is left out: this step's test database shares one connection, so it can't run two transactions side by side.
 
 On 2026-12-04: typecheck passes, 170 tests in the Workers runtime and 97 database tests. `test/tenancy/imports.test.ts` removes and demotes a user between two batches. In tests the queue is stood in for, and the consumer is called with the messages.
 

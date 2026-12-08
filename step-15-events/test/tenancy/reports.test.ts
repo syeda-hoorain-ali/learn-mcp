@@ -34,7 +34,10 @@ beforeAll(async () => {
     return Number(found!.year);
   });
 }, 90_000);
-afterEach(() => vi.mocked(env.SALES_REPORT.get).mockRestore?.());
+afterEach(() => {
+  vi.mocked(env.SALES_REPORT.get).mockRestore?.();
+  vi.mocked(env.SALES_REPORT.create).mockRestore?.();
+});
 
 async function start(token: string, about = year) {
   const result = await callTool("start_sales_report", { year: about }, token);
@@ -220,5 +223,62 @@ describe("failures", { timeout: 60_000 }, () => {
     expect(result.isError).toBe(true);
     const latest = await callTool("get_report_status", {}, alpha.token);
     expect(latest.structuredContent.report).toMatchObject({ status: "failed" });
+  });
+});
+
+describe("a repeated or lost start", { timeout: 60_000 }, () => {
+  it("returns the report still being built instead of starting another", async () => {
+    // The run is never created, so the report stays "running" for as long as
+    // the grace period lasts. That makes "still being built" certain.
+    vi.spyOn(env.SALES_REPORT, "create").mockResolvedValue({ id: "none" } as never);
+    const boss = await colleague(alpha, "admin");
+    const first = await callTool("start_sales_report", { year }, boss.token);
+    const second = await callTool("start_sales_report", { year }, boss.token);
+    expect(first.isError, first.content[0]?.text).toBeFalsy();
+    expect(second.structuredContent.run_id).toBe(first.structuredContent.run_id);
+    expect(second.content[0]?.text).toContain("already open");
+  });
+
+  it("starts a new one once the earlier one is ready to approve", async () => {
+    const boss = await colleague(alpha, "admin");
+    const first = await start(boss.token);
+    await until(first, boss.token, "awaiting_approval");
+    const second = await start(boss.token);
+    expect(second).not.toBe(first);
+  });
+
+  it("keeps one user's open report from being handed to another", async () => {
+    const one = await colleague(alpha, "member");
+    const two = await colleague(alpha, "member");
+    vi.spyOn(env.SALES_REPORT, "create").mockResolvedValue({ id: "none" } as never);
+    const a = await callTool("start_sales_report", { year }, one.token);
+    const b = await callTool("start_sales_report", { year }, two.token);
+    expect(b.structuredContent.run_id).not.toBe(a.structuredContent.run_id);
+  });
+
+  it("closes a report whose run never existed, instead of leaving it running", async () => {
+    const boss = await colleague(alpha, "admin");
+    // The report was saved, then the Worker stopped before it created the run.
+    const id = crypto.randomUUID();
+    await owned(alpha, (db) =>
+      db.rows(
+        `INSERT INTO reports (org_id, report_id, created_by, year, status, progress, created_at, updated_at)
+         VALUES ($1, $2::uuid, $3, $4, 'running', 'Waiting to start', now() - interval '5 minutes', now() - interval '5 minutes')`,
+        [alpha.orgId, id, boss.user.userId, year],
+      ),
+    );
+    expect(await look(id, boss.token)).toMatchObject({ status: "failed", reason: expect.stringContaining("never started") });
+  });
+
+  it("leaves a report that was only just saved, because its run may be about to exist", async () => {
+    const boss = await colleague(alpha, "admin");
+    const id = crypto.randomUUID();
+    await owned(alpha, (db) =>
+      db.rows(
+        `INSERT INTO reports (org_id, report_id, created_by, year, status, progress) VALUES ($1, $2::uuid, $3, $4, 'running', 'Waiting to start')`,
+        [alpha.orgId, id, boss.user.userId, year],
+      ),
+    );
+    expect(await look(id, boss.token)).toMatchObject({ status: "running" });
   });
 });

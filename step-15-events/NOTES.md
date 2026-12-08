@@ -79,7 +79,18 @@ ChatGPT follows an earlier draft: it reads a plain `events` capability, while th
 
 `generate_sales_report` and `start_sales_report` start the same report, so they overlap on purpose. The README keeps `start_sales_report` as the fallback for apps without MCP Tasks, such as my Claude and ChatGPT tests. `generate_sales_report` answers with a task in apps that support them, and can cover several years only after the user confirms. Both call the same `reports.start`, and both say so in their descriptions, so a model picks one by what the app supports and never calls both.
 
+## Fixes carried forward from steps 6 to 10
+
+On 2026-12-08 I brought the later fixes from steps 6 to 10 into this step:
+
+- **Orders can be retried safely (step 6).** `create_order` needs an `idempotency_key`. A retry with the same key and order returns the order already saved, the same key with a different order is refused, and a key belongs to one company only (migration `090_order_idempotency.sql`, numbered high so this step's own migrations still sort before it). `submit_draft` keeps using the draft's id the same way.
+- **One key per order form (step 9).** The form sends the same key on every save, so a double press can't record a second order.
+- **Settings cache (step 7).** An update writes the new values into KV instead of deleting the copy, and a copy lasts at most 60 seconds. The tool's answer says other connections may see the old settings for up to a minute.
+- **Answer checks (step 8).** The question set has 14 questions, and 7 also check that the rules given to the model hold the facts the right answer needs. The distributor's new-customer discount now says "No approval can raise this", and the `search_sales_policy` description says a narrower rule wins and a no-approval rule can't be raised.
+
 ## Tests
+
+On 2026-12-08, after the fixes above: typecheck passes, 237 tests in the Workers runtime and 110 database tests. The cross-tenant suite also sends the same `create_order` twice at once and checks that one order is saved.
 
 `test/tenancy/events.test.ts` runs the real server against real Postgres, with the queue and the subscriber's address stood in for.
 

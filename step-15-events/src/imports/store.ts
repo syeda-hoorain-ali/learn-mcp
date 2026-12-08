@@ -182,7 +182,7 @@ const ROWS_SHOWN = 10;
 
 export interface ImportStatus {
   import_id: string;
-  status: "running" | "finished" | "refused";
+  status: "running" | "finished" | "refused" | "stalled";
   total_rows: number;
   saved: number;
   failed: number;
@@ -192,18 +192,32 @@ export interface ImportStatus {
   more_failure_reasons: number;
 }
 
-/** One of this user's own imports: the one asked for, or the latest. */
+/**
+ * Rows still unwritten this long after an import began will never be written:
+ * the queue's retries, and the dead-letter queue's, end well before. The import
+ * is then reported as stalled instead of "running" for ever.
+ */
+export const STALLED_AFTER_MINUTES = 30;
+
+/**
+ * An import of this company: the one asked for, or the latest. Only the user's
+ * own, unless `anyOwner`, which is for an admin: only admins can import, and a
+ * company's admins share its records.
+ */
 export async function importStatus(
   query: Query,
   orgId: string,
   userId: string,
   importId?: string,
+  anyOwner = false,
 ): Promise<ImportStatus | null> {
   const [found] = await query(
-    `SELECT import_id::text AS import_id, total_rows, refused_reason FROM imports
-     WHERE org_id = $1 AND created_by = $2 AND ($3::uuid IS NULL OR import_id = $3::uuid)
+    `SELECT import_id::text AS import_id, total_rows, refused_reason,
+            now() - created_at > make_interval(mins => $5::int) AS stalled
+     FROM imports
+     WHERE org_id = $1 AND ($4::boolean OR created_by = $2) AND ($3::uuid IS NULL OR import_id = $3::uuid)
      ORDER BY created_at DESC LIMIT 1`,
-    [orgId, userId, importId ?? null],
+    [orgId, userId, importId ?? null, anyOwner, STALLED_AFTER_MINUTES],
   );
   if (!found) return null;
   const id = String(found.import_id);
@@ -226,7 +240,7 @@ export async function importStatus(
   const refused = found.refused_reason === null ? null : String(found.refused_reason);
   return {
     import_id: id,
-    status: refused ? "refused" : left > 0 ? "running" : "finished",
+    status: refused ? "refused" : left > 0 ? (found.stalled ? "stalled" : "running") : "finished",
     total_rows: total,
     saved,
     failed,

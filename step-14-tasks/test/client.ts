@@ -74,6 +74,8 @@ export async function callTool(
   args: Record<string, unknown>,
   token?: string,
 ): Promise<ToolResult> {
-  const { result } = await rpc("tools/call", { name, arguments: args }, token);
+  // create_order needs a key. A test that isn't about the key gets a new one.
+  const withKey = name === "create_order" && !("idempotency_key" in args) ? { ...args, idempotency_key: crypto.randomUUID() } : args;
+  const { result } = await rpc("tools/call", { name, arguments: withKey }, token);
   return result;
 }

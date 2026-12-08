@@ -106,7 +106,10 @@ export function registerCompanyTools(server: McpServer, services: CompanyService
       if (tenant.role !== "admin") return forbidden("change the company settings");
       try {
         const settings = await updateSettings(services.settings, input);
-        return reply(`Saved.\n${describeSettings(settings)}`, settings);
+        return reply(
+          `Saved. Other connections may see the old settings for up to a minute.\n${describeSettings(settings)}`,
+          settings,
+        );
       } catch (error) {
         return databaseError("save the settings", error, tenant);
       }

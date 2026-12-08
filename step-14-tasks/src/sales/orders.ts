@@ -233,22 +233,40 @@ const sum = (items: SavedOrder["items"]) =>
   Math.round(items.reduce((total, l) => total + l.quantity * l.unit_price, 0) * 100) / 100;
 
 /** The order already saved for a draft, if there is one. */
-async function orderOfDraft(query: Query, orgId: string, draftId: string): Promise<SavedOrder | null> {
+async function orderWhere(
+  query: Query,
+  orgId: string,
+  column: "draft_id" | "idempotency_key",
+  value: string,
+): Promise<{ order: SavedOrder; hash: string | null } | null> {
   const rows = await query(
     `SELECT o.order_ref, o.order_date::text AS order_date, c.name AS customer,
-            p.name AS product, i.quantity::int AS quantity, i.unit_price::float8 AS unit_price
+            p.name AS product, i.quantity::int AS quantity, i.unit_price::float8 AS unit_price,
+            o.request_hash
      FROM orders o
      JOIN customers c ON c.org_id = o.org_id AND c.customer_id = o.customer_id
      JOIN order_items i ON i.org_id = o.org_id AND i.order_id = o.order_id
      JOIN products p ON p.org_id = i.org_id AND p.product_id = i.product_id
-     WHERE o.org_id = $1 AND o.draft_id = $2::uuid
+     WHERE o.org_id = $1 AND o.${column} = $2::${column === "draft_id" ? "uuid" : "text"}
      ORDER BY p.name`,
-    [orgId, draftId],
+    [orgId, value],
   );
   if (!rows.length) return null;
   const items = rows.map((r) => ({ product: String(r.product), quantity: Number(r.quantity), unit_price: Number(r.unit_price) }));
   const [first] = rows;
-  return { order_ref: String(first!.order_ref), order_date: String(first!.order_date), customer: String(first!.customer), items, total: sum(items) };
+  const order = { order_ref: String(first!.order_ref), order_date: String(first!.order_date), customer: String(first!.customer), items, total: sum(items) };
+  return { order, hash: first!.request_hash === null ? null : String(first!.request_hash) };
+}
+
+const orderOfDraft = async (query: Query, orgId: string, draftId: string) =>
+  (await orderWhere(query, orgId, "draft_id", draftId))?.order ?? null;
+
+/** What an order is, whatever the capitals, spacing or order of its products. */
+async function fingerprint({ customer, items }: NewOrder): Promise<string> {
+  const lines = items.map((i) => [i.product.trim().toLowerCase(), i.quantity] as const).sort();
+  const text = JSON.stringify([customer.trim().toLowerCase(), lines]);
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 // One new order per company at a time. The lock ends with the transaction.
@@ -258,7 +276,8 @@ const lockOrders = (query: Query, orgId: string) =>
 /**
  * Must run inside one transaction (forTenant does that). Everything is checked
  * before the first insert, and any error undoes the whole order. Given a draft's
- * id, a second call for the same draft returns the order already saved.
+ * id, a second call for the same draft returns the order already saved. The
+ * same goes for an idempotency key, unless the key was used for another order.
  */
 export async function createOrder(
   query: Query,
@@ -266,7 +285,22 @@ export async function createOrder(
   userId: string,
   { customer, items }: NewOrder,
   draftId: string | null = null,
+  idempotencyKey: string | null = null,
 ): Promise<{ order: SavedOrder } | { problem: string }> {
+  const hash = idempotencyKey ? await fingerprint({ customer, items }) : null;
+  if (idempotencyKey) {
+    await lockOrders(query, orgId);
+    const earlier = await orderWhere(query, orgId, "idempotency_key", idempotencyKey);
+    if (earlier) {
+      if (earlier.hash !== hash) {
+        return {
+          problem:
+            "That idempotency_key was already used for a different order. Send a new key for a new order, or the same key and the same order to retry.",
+        };
+      }
+      return { order: earlier.order };
+    }
+  }
   if (draftId) {
     // Locked first, so a second submit waits and then sees the first one's order.
     await lockOrders(query, orgId);
@@ -280,13 +314,13 @@ export async function createOrder(
   // Held so two orders can't take the same number.
   await lockOrders(query, orgId);
   const [inserted] = await query(
-    `INSERT INTO orders (org_id, customer_id, order_ref, order_date, created_by, draft_id)
+    `INSERT INTO orders (org_id, customer_id, order_ref, order_date, created_by, draft_id, idempotency_key, request_hash)
      SELECT $1::text, $2::int,
             'SO-' || (coalesce(max(substring(order_ref FROM '^SO-([0-9]{1,9})$')::int), 1000) + 1),
-            (now() AT TIME ZONE 'utc')::date, $3::text, $4::uuid
+            (now() AT TIME ZONE 'utc')::date, $3::text, $4::uuid, $5::text, $6::text
      FROM orders WHERE org_id = $1::text
      RETURNING order_id, order_ref, order_date::text AS order_date`,
-    [orgId, buyer.id, userId, draftId],
+    [orgId, buyer.id, userId, draftId, idempotencyKey, hash],
   );
   for (const line of matched.lines) {
     // The price is copied from the catalog here. The caller never sends one.
@@ -299,15 +333,14 @@ export async function createOrder(
   }
 
   const saved = matched.lines.map(({ product, quantity, unit_price }) => ({ product, quantity, unit_price }));
-  return {
-    order: {
-      order_ref: String(inserted!.order_ref),
-      order_date: String(inserted!.order_date),
-      customer: buyer.name,
-      items: saved,
-      total: sum(saved),
-    },
+  const order = {
+    order_ref: String(inserted!.order_ref),
+    order_date: String(inserted!.order_date),
+    customer: buyer.name,
+    items: saved,
+    total: sum(saved),
   };
+  return { order };
 }
 
 /** The most customers or products the order form lists. */

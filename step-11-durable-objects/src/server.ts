@@ -1,4 +1,5 @@
 import { McpServer, type AuthInfo } from "@modelcontextprotocol/server";
+import { SERVER_ICONS, SERVER_TITLE } from "./brand";
 import { env } from "cloudflare:workers";
 import { createAuth } from "./auth";
 import { embedderFrom } from "./search/embedder";
@@ -27,7 +28,7 @@ export function tenantFrom(authInfo: AuthInfo | undefined): Tenant {
 // The factory: a fresh server for each request, built for one user in one
 // company. Nothing is kept between calls.
 export function createServer(tenant: Tenant): McpServer {
-  const server = new McpServer({ name: "learn-mcp-step-11", version: "0.1.0" });
+  const server = new McpServer({ name: "learn-mcp-step-11", version: "0.1.0", title: SERVER_TITLE, icons: SERVER_ICONS });
 
   // The router picks the company's database. A connection opens only when a tool
   // runs, and every query runs in this company's transaction.

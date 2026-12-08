@@ -57,7 +57,9 @@ export function toolsFor(orgId: string, db: SalesDatabase) {
 
   return (name: string, args: object) => {
     const tool = tools.get(name)!;
-    // Input is checked first, as the SDK does.
-    return tool.handler(tool.parse(args));
+    // Input is checked first, as the SDK does. create_order needs a key, so a
+    // test that isn't about the key gets a new one.
+    const withKey = name === "create_order" && !("idempotency_key" in args) ? { ...args, idempotency_key: crypto.randomUUID() } : args;
+    return tool.handler(tool.parse(withKey));
   };
 }

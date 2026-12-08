@@ -59,6 +59,8 @@ function OrderForm({ app, input, result }: Screen<Prefill>) {
   const [step, setStep] = useState<Step>({ name: "edit" });
   const [problem, setProblem] = useState("");
   const [recent, setRecent] = useState("");
+  // One key for this form, so a double press or a retry can't save a second order.
+  const [key] = useState(() => crypto.randomUUID());
 
   const buyer = customers.find((c) => c.email === customer);
   const priced = lines.map((line) => ({
@@ -92,7 +94,11 @@ function OrderForm({ app, input, result }: Screen<Prefill>) {
     try {
       answer = await app.callServerTool({
         name: "create_order",
-        arguments: { customer, items: priced.map((l) => ({ product: l.product, quantity: l.count })) },
+        arguments: {
+          customer,
+          items: priced.map((l) => ({ product: l.product, quantity: l.count })),
+          idempotency_key: key,
+        },
       });
     } catch (error) {
       return setStep({ name: "unknown", message: (error as Error).message });

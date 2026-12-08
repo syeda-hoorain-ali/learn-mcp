@@ -194,3 +194,40 @@ describe("an order made from a draft", () => {
     ).rejects.toThrow("orders_one_per_draft");
   });
 });
+
+describe("create_order with an idempotency key", () => {
+  const items = [{ product: "a4 paper ream", quantity: 2 }];
+  const key = () => `key-${crypto.randomUUID()}`;
+
+  it("returns the order already saved when the same call is retried", async () => {
+    const k = key();
+    const before = await count();
+    const first = await call("create_order", { customer: "Sunrise Mart", items, idempotency_key: k });
+    const retry = await call("create_order", { customer: "sunrise mart", items, idempotency_key: k });
+
+    expect(first.isError).toBeFalsy();
+    expect(retry.structuredContent).toEqual(first.structuredContent);
+    expect(await count()).toEqual({ orders: Number(before!.orders) + 1, items: Number(before!.items) + 1 });
+  });
+
+  it("saves two orders for two keys", async () => {
+    const before = await count();
+    await call("create_order", { customer: "Sunrise Mart", items, idempotency_key: key() });
+    await call("create_order", { customer: "Sunrise Mart", items, idempotency_key: key() });
+    expect((await count())!.orders).toBe(Number(before!.orders) + 2);
+  });
+
+  it("refuses a key that was used for a different order, and saves nothing", async () => {
+    const k = key();
+    await call("create_order", { customer: "Sunrise Mart", items, idempotency_key: k });
+    const before = await count();
+    const other = await call("create_order", {
+      customer: "Sunrise Mart",
+      items: [{ product: "a4 paper ream", quantity: 3 }],
+      idempotency_key: k,
+    });
+    expect(other.isError).toBe(true);
+    expect(other.content[0]?.text).toContain("already used for a different order");
+    expect(await count()).toEqual(before);
+  });
+});

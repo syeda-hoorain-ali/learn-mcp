@@ -153,3 +153,38 @@ describe("saving a message's rows", () => {
     await expect(as("demo", (q) => q("DELETE FROM import_rows"))).rejects.toThrow("permission denied");
   });
 });
+
+describe("an import that never finished", () => {
+  // Only the owner can change when an import began, so the test steps out of the
+  // connector role for that one statement.
+  async function backdate(id: string, minutes: number) {
+    await db.exec("RESET ROLE");
+    await db.query("UPDATE imports SET created_at = now() - make_interval(mins => $2::int) WHERE import_id = $1::uuid", [id, minutes]);
+    await db.exec("SET ROLE app_connector");
+  }
+
+  it("is running while it is recent, and stalled once it is old with rows unwritten", async () => {
+    const id = await start(3);
+    await save(id, [row(1)]);
+    expect(await status(id)).toMatchObject({ status: "running", not_written: 2 });
+    await backdate(id, 31);
+    expect(await status(id)).toMatchObject({ status: "stalled", saved: 1, not_written: 2 });
+  });
+
+  it("is finished, not stalled, when every row was handled, however old", async () => {
+    const id = await start(1);
+    await save(id, [row(1)]);
+    await backdate(id, 600);
+    expect(await status(id)).toMatchObject({ status: "finished" });
+  });
+});
+
+describe("who sees an import", () => {
+  it("shows another admin of the company the import, but a member only their own", async () => {
+    const id = await start(1);
+    expect(await as("demo", (q) => importStatus(q, "demo", "bilal", id, true))).toMatchObject({ import_id: id });
+    expect(await as("demo", (q) => importStatus(q, "demo", "bilal", id, false))).toBeNull();
+    // Never across companies, even for an admin.
+    expect(await as("rival", (q) => importStatus(q, "demo", "bilal", id, true))).toBeNull();
+  });
+});

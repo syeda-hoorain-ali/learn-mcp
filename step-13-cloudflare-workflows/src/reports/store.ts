@@ -14,6 +14,24 @@ export interface Report {
   progress: string;
   summary: Summary | null;
   reason: string | null;
+  created_at: string;
+}
+
+/**
+ * This user's report for this year that is still being built, if any. One that
+ * is ready and waits for approval is not returned: asking again after that means
+ * the user wants a fresh one. Takes a lock first, so two calls at once can't both
+ * find none and each start one.
+ */
+export async function openReportFor(query: Query, orgId: string, userId: string, year: number): Promise<string | null> {
+  await query("SELECT pg_advisory_xact_lock(hashtextextended('reports:' || $1::text || ':' || $2::text, 0))", [orgId, userId]);
+  const [found] = await query(
+    `SELECT report_id::text FROM reports
+     WHERE org_id = $1 AND created_by = $2 AND year = $3 AND status = 'running'
+     ORDER BY created_at DESC LIMIT 1`,
+    [orgId, userId, year],
+  );
+  return found ? String(found.report_id) : null;
 }
 
 export async function createReport(
@@ -41,9 +59,11 @@ export async function findReport(
   { reportId, ownedBy }: { reportId?: string; ownedBy?: string },
 ): Promise<Report | null> {
   const [found] = await query(
-    `SELECT report_id::text, created_by, year, status, progress, summary, reason FROM reports
+    `SELECT report_id::text, created_by, year, status, progress, summary, reason,
+            to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at
+     FROM reports
      WHERE org_id = $1 AND ($2::uuid IS NULL OR report_id = $2::uuid) AND ($3::text IS NULL OR created_by = $3)
-     ORDER BY created_at DESC LIMIT 1`,
+     ORDER BY reports.created_at DESC LIMIT 1`,
     [orgId, reportId ?? null, ownedBy ?? null],
   );
   return (found as unknown as Report | undefined) ?? null;

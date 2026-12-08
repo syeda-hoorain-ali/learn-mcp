@@ -54,7 +54,7 @@ This server has tools, three screens served as `ui://` resources (step 9) and tw
 | Place | What it touches | How it gets the tenant context |
 | --- | --- | --- |
 | `answer_business_question`, `compare_designs`, `describe_schema` | Sales rows | The tenant router opens the company's database and sets the company for one transaction |
-| `list_orders`, `get_sales_summary`, `create_order` | Orders | Same. `create_order` also records the user |
+| `list_orders`, `get_sales_summary`, `create_order` | Orders | Same. `create_order` also records the user, and its idempotency key is unique per company, so one company's key never finds another's order |
 | `search_sales_policy`, `find_products` (new in step 8) | Policy passages and product embeddings | Router, then the company's transaction. See [SEARCH.md](SEARCH.md) |
 | `add_policy_document` (new in step 8) | Policy documents and passages | Same, admin only. Records the user |
 | `npm run embed` (new in step 8) | Passages and product embeddings | A script on the owner's computer, which sets one company per transaction. Passage text is sent to Workers AI |
@@ -69,7 +69,7 @@ This server has tools, three screens served as `ui://` resources (step 9) and tw
 | `bulk_import_orders` (new in step 12) | An import record, then queue messages holding the CSV rows | Admin only. The record is made in the company's transaction. Each message carries the tenant envelope (`orgId`, `userId`, `requestId`) from the verified sign-in |
 | The queue consumer (new in step 12) | Orders and each row's result | Trusts nothing in a message: it reads the user's membership and role again, opens the company's database, and writes only if that import exists there and was started by that user |
 | The dead-letter consumer (new in step 12) | Failed results for rows given up on | Same check that the import belongs to that company and user. It makes no orders |
-| `get_import_status` (new in step 12) | One of the user's own imports | Filtered by the verified company and user. Another's import looks the same as a missing one |
+| `get_import_status` (new in step 12) | An import of the company: any for an admin, otherwise the user's own | Filtered by the verified company, and by the user unless they are an admin (only admins can import). Another company's import looks the same as a missing one |
 | `start_sales_report` (new in step 13) | A report row, then a Workflow run | Any member. The row is made in the company's transaction. The run's parameters carry the tenant envelope from the verified sign-in |
 | The report Workflow (new in step 13) | The year's orders, then the report | Trusts the envelope only after checking it: the report must exist in that company, started by that user, for that year. Every step goes through the tenant router. The starter's membership is read again before saving and publishing, and the approver's admin role before publishing |
 | `get_report_status` (new in step 13) | Reports | Admins see their company's, members their own. A run is looked up on Cloudflare only after its id is found in the company's rows |
@@ -98,7 +98,7 @@ A skill steers the model, and part of the playbook skill is typed by a company a
 ## Known limits
 
 - **Invitations:** the server sends no email. Only a signed-in user whose **verified** email matches can accept. Password sign-up doesn't verify email, so for test accounts the server's owner marks it verified with a script.
-- **Settings cache:** KV can serve an old value for about a minute in other locations. Settings never decide who has access.
+- **Settings cache:** an update writes the new values into the company's KV key, and a copy lasts at most 60 seconds. KV can still serve an old value for about a minute in other locations. Settings never decide who has access.
 - **Removal:** access is checked on every request, so it ends at once, although the old token has not yet expired.
 
 ## Test results

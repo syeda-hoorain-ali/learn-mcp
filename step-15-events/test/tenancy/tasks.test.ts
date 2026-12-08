@@ -115,8 +115,11 @@ describe("a report as a task", { timeout: 60_000 }, () => {
       await m.disableRetryDelays();
       await m.mockStepError({ name: "save report" }, new Error("still down"));
     });
-    const { taskId } = await generate(alpha.token);
-    const found = await until(taskId, alpha.token, (t) => t.status === "failed");
+    // A person of their own: asking again for a year with a report still being
+    // built returns that report, and an earlier test may have left one.
+    const { token } = await colleague(alpha, "admin");
+    const { taskId } = await generate(token);
+    const found = await until(taskId, token, (t) => t.status === "failed");
     expect(found.error.message).toContain('"save report"');
   });
 });

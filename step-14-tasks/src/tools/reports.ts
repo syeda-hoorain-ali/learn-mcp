@@ -35,7 +35,7 @@ export function registerReportTools(
     "generate_sales_report",
     {
       title: "Generate a sales report",
-      description: `Build the company's sales report for one calendar year, or for several (at most ${MAX_YEARS}): totals by month and the top products and customers. It works in the background and shows its own progress on screen. In an app with MCP Tasks it is tracked as a task, and a report over more than one year first asks the user to confirm. A company admin must approve it before it is published. Each call starts another report, so never repeat a call.`,
+      description: `Build the company's sales report for one calendar year, or for several (at most ${MAX_YEARS}): totals by month and the top products and customers. It works in the background and shows its own progress on screen. In an app with MCP Tasks it is tracked as a task, and a report over more than one year first asks the user to confirm. A company admin must approve it before it is published. Calling it again for the same years while that report is still open returns the open one instead of starting another.`,
       inputSchema: z
         .strictObject({
           from_year: yearSchema.describe("The first calendar year, such as 2025."),
@@ -58,14 +58,17 @@ export function registerReportTools(
         );
       }
       let report: Report | null;
+      let existing = false;
       try {
-        report = await reports.look(await reports.start(from_year, toYear));
+        const started = await reports.start(from_year, toYear);
+        existing = started.existing;
+        report = await reports.look(started.reportId);
       } catch (error) {
         return startFailed(error);
       }
       if (!report) return toolError("The report was started but can't be read yet. Check get_report_status.");
       const structuredContent = { run_id: report.report_id, year: report.year, to_year: report.to_year };
-      const text = `Report ${report.report_id} for ${yearsOf(report)} started.${app.tasks ? "" : " Use get_report_status to follow it."}`;
+      const text = `Report ${report.report_id} for ${yearsOf(report)} ${existing ? "is already open, so no second one was started." : "started."}${app.tasks ? "" : " Use get_report_status to follow it."}`;
       const result = { content: [{ type: "text" as const, text }], structuredContent };
       if (!app.tasks) return result;
       // A task: the app follows it with tasks/get. It is already saved, so any
@@ -80,7 +83,7 @@ export function registerReportTools(
     {
       title: "Start a year-end sales report",
       description:
-        "Start building the company's sales report for one calendar year, in an app without MCP Tasks. It answers at once with a run id and works in the background; follow it with get_report_status. A company admin must approve it before it is published. Each call starts another report, so never repeat a call that returned an id.",
+        "Start building the company's sales report for one calendar year, in an app without MCP Tasks. It answers at once with a run id and works in the background; follow it with get_report_status. A company admin must approve it before it is published. Calling it again for the same year while that report is still open returns the open one instead of starting another.",
       inputSchema: z.strictObject({ year: yearSchema.describe("The calendar year to report on, such as 2025.") }),
       outputSchema: startedSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
@@ -88,14 +91,18 @@ export function registerReportTools(
     },
     async ({ year }) => {
       let reportId: string;
+      let existing: boolean;
       try {
-        reportId = await reports.start(year);
+        ({ reportId, existing } = await reports.start(year));
       } catch (error) {
         return startFailed(error);
       }
       return {
         content: [
-          { type: "text" as const, text: `Report ${reportId} for ${year} started. Use get_report_status to follow it.` },
+          {
+            type: "text" as const,
+            text: `Report ${reportId} for ${year} ${existing ? "is already open, so no second one was started" : "started"}. Use get_report_status to follow it.`,
+          },
         ],
         structuredContent: { run_id: reportId, year, to_year: null },
       };

@@ -65,7 +65,18 @@ So in my tests no app followed a report as a task, and the confirmation form nev
 
 `generate_sales_report` and `start_sales_report` start the same report, so they overlap on purpose. `start_sales_report` is the fallback for apps without MCP Tasks, which is every app I tested. `generate_sales_report` answers with a task in apps that support them, and can cover several years only after the user confirms. Both call the same `reports.start`, and both say so in their descriptions, so a model picks one by what the app supports and never calls both.
 
+## Fixes carried forward from steps 6 to 10
+
+On 2026-12-08 I brought the later fixes from steps 6 to 10 into this step:
+
+- **Orders can be retried safely (step 6).** `create_order` needs an `idempotency_key`. A retry with the same key and order returns the order already saved, the same key with a different order is refused, and a key belongs to one company only (migration `090_order_idempotency.sql`, numbered high so this step's own migrations still sort before it). `submit_draft` keeps using the draft's id the same way.
+- **One key per order form (step 9).** The form sends the same key on every save, so a double press can't record a second order.
+- **Settings cache (step 7).** An update writes the new values into KV instead of deleting the copy, and a copy lasts at most 60 seconds. The tool's answer says other connections may see the old settings for up to a minute.
+- **Answer checks (step 8).** The question set has 14 questions, and 7 also check that the rules given to the model hold the facts the right answer needs. The distributor's new-customer discount now says "No approval can raise this", and the `search_sales_policy` description says a narrower rule wins and a no-approval rule can't be raised.
+
 ## Tests
+
+On 2026-12-08, after the fixes above: typecheck passes, 212 tests in the Workers runtime and 110 database tests. The cross-tenant suite also sends the same `create_order` twice at once and checks that one order is saved.
 
 `test/tenancy/tasks.test.ts` acts as an app with Tasks and runs the real Workflow engine: the task lifecycle, confirming, declining, a confirmation that times out, cancelling (the run is terminated and nothing is published), another company's task id on all three task methods, and removing the user while the task waits.
 
@@ -106,7 +117,7 @@ The screens in `claude.png` and `chatgpt.png` say "Published" above text that wa
 ## Limits
 
 - At most 4,000 orders in one report, to stay within the free plan.
-- Each call that starts a report makes a new one.
+- Asking again for the same years while that report is still being built returns it instead of starting another. Once it waits for approval, asking again starts a new one.
 - The status screen stops refreshing by itself after 120 checks. **Check now** still works.
 
 ## Reflection

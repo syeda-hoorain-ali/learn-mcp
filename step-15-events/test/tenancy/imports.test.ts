@@ -135,10 +135,11 @@ describe("tenant isolation of imports", { timeout: 60_000 }, () => {
     expect(await status(id, alpha.token)).toMatchObject({ status: "finished", saved: 2 });
   });
 
-  it("shows an import to nobody but the user who started it", async () => {
+  it("shows an import to its company's admins, and to nobody in another company", async () => {
     const id = await start(alpha, 1);
     const colleague = await secondAdmin(alpha);
-    for (const token of [colleague.token, beta.token, corp.token]) {
+    expect(await status(id, colleague.token)).toMatchObject({ import_id: id });
+    for (const token of [beta.token, corp.token]) {
       const result = await callTool("get_import_status", { import_id: id }, token);
       expect(result.structuredContent.import).toBeNull();
       expect(JSON.stringify(result)).not.toMatch(secretsOf(alpha));

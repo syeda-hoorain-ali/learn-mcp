@@ -9,6 +9,9 @@ const EXPECTED = [
   "WorkflowTimeoutError: Execution timed out after",
   "Aborting engine: User called terminate",
   "Aborting engine: A step threw a NonRetryableError",
+  // A report whose run was never created, on purpose (test/tenancy/reports.test.ts).
+  "Error: Engine was never started",
+  "Error: instance.not_found",
 ];
 
 type Write = typeof process.stdout.write;

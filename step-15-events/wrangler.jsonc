@@ -59,7 +59,9 @@
         "queue": "learn-mcp-step-15-order-imports-dlq",
         "max_batch_size": 5,
         "max_batch_timeout": 5,
-        "max_retries": 10
+        // 30 retries, 30 seconds apart: about 15 minutes for the database to come
+        // back, so the rows given up on are still recorded as failed.
+        "max_retries": 30
       }
     ]
   },

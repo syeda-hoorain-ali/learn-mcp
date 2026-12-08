@@ -203,7 +203,7 @@ export function registerOrderTools(
     {
       title: "Record a new order",
       description:
-        "Record a new sales order for one of the user's company's customers, dated today (UTC). It saves real data and can't be undone from here, so first confirm the customer, products and quantities with the user. The server sets the price from the catalog and the order number. Calling it twice records two orders.",
+        "Record a new sales order for one of the user's company's customers, dated today (UTC). It saves real data and can't be undone from here, so first confirm the customer, products and quantities with the user. The server sets the price from the catalog and the order number. Always send the required idempotency_key: a new random value (for example a UUID) for each new order, and the same value again if you must retry after an error or a lost answer. A retry with the same key and order returns the order already saved instead of recording another.",
       inputSchema: z.strictObject({
         customer: z.string().trim().min(1).max(200).describe("The customer's full name or email."),
         items: z
@@ -216,6 +216,12 @@ export function registerOrderTools(
           .min(1)
           .max(20)
           .describe("Each product once, with its quantity."),
+        idempotency_key: z
+          .string()
+          .min(8)
+          .max(64)
+          .regex(/^[A-Za-z0-9_-]+$/)
+          .describe("Required. A new random value for each new order, such as a UUID. Send the same one to retry."),
       }),
       outputSchema: z.object({
         order_ref: z.string(),
@@ -229,13 +235,16 @@ export function registerOrderTools(
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,
-        idempotentHint: false,
+        // Safe to retry with the same idempotency_key.
+        idempotentHint: true,
         openWorldHint: false,
       },
     },
-    async (input) => {
+    async ({ idempotency_key, ...input }) => {
       try {
-        const result = await saving((query) => createOrder(query, orgId, userId, input));
+        const result = await saving((query) =>
+          createOrder(query, orgId, userId, input, null, idempotency_key),
+        );
         if ("problem" in result) return toolError(`Nothing was saved. ${result.problem}`);
         const { order } = result;
         return {
@@ -251,7 +260,7 @@ export function registerOrderTools(
         // The order may have been saved before the answer was lost.
         databaseError("record the order", error, { orgId });
         return toolError(
-          "The database failed while recording the order. Before trying again, check list_orders so the order isn't recorded twice.",
+          "The database failed while recording the order. You can try again with the same idempotency_key: it can't record the order twice.",
         );
       }
     },

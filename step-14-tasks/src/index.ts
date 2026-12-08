@@ -1,4 +1,5 @@
 import { requireMcpAuth } from "@better-auth/mcp";
+import { iconResponse } from "./brand";
 import { oauthProviderAuthServerMetadata } from "@better-auth/oauth-provider";
 import type { AuthInfo } from "@modelcontextprotocol/server";
 import { createMcpHandler } from "agents/mcp/server";
@@ -63,6 +64,8 @@ function handleMcp(request: Request, env: Env): Promise<Response> {
 export default {
   async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
+    const icon = iconResponse(pathname);
+    if (icon) return icon;
 
     if (pathname === "/mcp") {
       // A browser's CORS preflight carries no token. The handler only answers it.
