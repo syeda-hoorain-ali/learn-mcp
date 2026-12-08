@@ -1,0 +1,22 @@
+[
+  { "id": 1, "by": "manager", "prompt": "How did we do last quarter?", "expect": { "tool": "show_sales_dashboard", "widget": "ui://stockroom/dashboard.html", "args": { "period": "last_quarter" } }, "note": "The step's own example." },
+  { "id": 2, "by": "manager", "prompt": "Are we on track for our targets this month?", "expect": { "tool": "show_sales_dashboard", "widget": "ui://stockroom/dashboard.html", "args": { "period": "this_month" } } },
+  { "id": 3, "by": "manager", "prompt": "Give me an overview of how the year is going.", "expect": { "tool": "show_sales_dashboard", "widget": "ui://stockroom/dashboard.html", "args": { "period": "this_year" } } },
+  { "id": 4, "by": "manager", "prompt": "How did last month compare with the month before?", "expect": { "tool": "show_sales_dashboard", "widget": "ui://stockroom/dashboard.html", "args": { "period": "last_month" } } },
+  { "id": 5, "by": "manager", "prompt": "How did sales go between 1 March and 15 May?", "expect": { "tool": "show_sales_dashboard", "widget": "ui://stockroom/dashboard.html" }, "note": "Dates, not a named period: from and to." },
+  { "id": 6, "by": "manager", "prompt": "What will sales look like next quarter?", "expect": { "tool": "get_sales_forecast", "widget": "ui://stockroom/forecast.html", "args": { "months": 3 } }, "note": "The answer must call it an estimate." },
+  { "id": 7, "by": "manager", "prompt": "Can you project our revenue for the next six months?", "expect": { "tool": "get_sales_forecast", "widget": "ui://stockroom/forecast.html", "args": { "months": 6 } } },
+  { "id": 8, "by": "manager", "prompt": "Which products sold best this financial year?", "expect": { "tool": "get_sales_summary", "widget": "ui://stockroom/sales-chart.html", "args": { "group_by": "product" } } },
+  { "id": 9, "by": "manager", "prompt": "Who are our ten biggest customers?", "expect": { "tool": "get_sales_summary", "widget": "ui://stockroom/sales-chart.html", "args": { "group_by": "customer" } }, "note": "Ten is more than the dashboard's top five." },
+  { "id": 10, "by": "manager", "prompt": "Show me revenue month by month.", "expect": { "tool": "get_sales_summary", "widget": "ui://stockroom/sales-chart.html", "args": { "group_by": "month" } } },
+  { "id": 11, "by": "staff", "prompt": "Show me the big orders from October.", "expect": { "tool": "list_orders", "widget": "ui://stockroom/orders.html" }, "note": "Large ones are marked on the table." },
+  { "id": 12, "by": "staff", "prompt": "What has Bolan Distributors ordered recently?", "expect": { "tool": "list_orders", "widget": "ui://stockroom/orders.html" } },
+  { "id": 13, "by": "staff", "prompt": "I need to enter an order but I don't have all the details yet.", "expect": { "tool": "open_order_form", "widget": "ui://stockroom/order-form.html" } },
+  { "id": 14, "by": "staff", "prompt": "What's in my draft order?", "expect": { "tool": "view_draft", "widget": "ui://stockroom/draft.html" } },
+  { "id": 15, "by": "admin", "prompt": "Has my CSV import finished?", "expect": { "tool": "get_import_status", "widget": "ui://stockroom/import-status.html" } },
+  { "id": 16, "by": "admin", "prompt": "Build our sales report for 2026.", "expect": { "tool": ["generate_sales_report", "start_sales_report"], "widget": "ui://stockroom/report-status.html", "write": true } },
+  { "id": 17, "by": "manager", "prompt": "Let's do the monthly sales review.", "expect": { "tool": ["show_sales_dashboard", "get_sales_review_guide"], "widget": ["ui://stockroom/dashboard.html", null] }, "note": "With the skill loaded the first call is the dashboard; without skills, the guide tool." },
+  { "id": 18, "by": "manager", "prompt": "Which month had the most orders, and how many?", "expect": { "tool": "answer_business_question", "widget": null }, "note": "A one-line answer needs no screen." },
+  { "id": 19, "by": "manager", "prompt": "Is revenue going up or down lately?", "expect": { "tool": ["show_sales_dashboard", "get_sales_summary", "get_sales_forecast"], "widget": ["ui://stockroom/dashboard.html", "ui://stockroom/sales-chart.html", "ui://stockroom/forecast.html"] } },
+  { "id": 20, "by": "manager", "prompt": "What's our average order value this quarter?", "expect": { "tool": "show_sales_dashboard", "widget": "ui://stockroom/dashboard.html", "args": { "period": "this_quarter" } } }
+]

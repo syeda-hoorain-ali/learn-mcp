@@ -1,0 +1,102 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Two environments (step 18 had a staging one too; step 19 keeps production only,
+  // to stay inside the free plan's Hyperdrive and D1 limits):
+  //   top level   local development and the tests only (`npm run dev`, `npm test`).
+  //               Its queues don't exist on Cloudflare, so it can't be deployed by
+  //               mistake and take production's messages.
+  //   production  learn-mcp-step-19, deployed with `npm run deploy`.
+  // Bindings are not inherited by an environment, so production lists its own.
+  "name": "learn-mcp-step-19-dev",
+  // Step 19 deploys to the same third Cloudflare account as steps 16 to 18.
+  "account_id": "a333f338dd3ccc12fc22826de71d7e33",
+  "main": "src/index.ts",
+  // Step 19 was created on 2026-12-08 (UTC), but the newest date the local
+  // Workers runtime in wrangler 4.171.0 accepts is 2026-12-04, and the tests
+  // must run locally. From 2026-08-04, Node.js compatibility is on by default,
+  // so no nodejs_compat flag is needed.
+  "compatibility_date": "2026-12-04",
+  // Builds the screens before `wrangler dev` and `wrangler deploy` bundle them.
+  "build": { "command": "node scripts/build-widgets.mjs", "watch_dir": "widgets/src" },
+  // Bundles a skill's SKILL.md as text.
+  "rules": [{ "type": "Text", "globs": ["**/*.md"], "fallthrough": true }],
+  "observability": {
+    // Logs: the audit line for every tool call is searchable in Workers Logs.
+    "enabled": true,
+    // Traces: each tool call, with its database, queue and workflow spans. Kept
+    // for 7 days, and counted by Cloudflare Observability pricing from 2026-12-01,
+    // so lower head_sampling_rate (0 to 1) if traffic grows.
+    "traces": { "enabled": true, "head_sampling_rate": 1 }
+  },
+  // Durable Object classes use SQLite storage, which the free plan includes.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserState"] }],
+
+  // ---- Local development and tests -------------------------------------------
+  "vars": {
+    "BASE_URL": "http://localhost:8787",
+    "CIMD_ALLOWED_HOSTS": "claude.ai,chatgpt.com"
+  },
+  "durable_objects": { "bindings": [{ "name": "USER_STATE", "class_name": "UserState" }] },
+  "queues": {
+    "producers": [
+      { "binding": "ORDER_IMPORTS", "queue": "learn-mcp-step-19-dev-order-imports" },
+      { "binding": "EVENT_QUEUE", "queue": "learn-mcp-step-19-dev-event-delivery" }
+    ],
+    "consumers": [
+      { "queue": "learn-mcp-step-19-dev-event-delivery", "max_batch_size": 5, "max_batch_timeout": 1, "max_retries": 5, "dead_letter_queue": "learn-mcp-step-19-dev-event-delivery-dlq" },
+      { "queue": "learn-mcp-step-19-dev-order-imports", "max_batch_size": 5, "max_batch_timeout": 5, "max_concurrency": 2, "max_retries": 3, "dead_letter_queue": "learn-mcp-step-19-dev-order-imports-dlq" },
+      { "queue": "learn-mcp-step-19-dev-order-imports-dlq", "max_batch_size": 5, "max_batch_timeout": 5, "max_retries": 30 }
+    ]
+  },
+  "workflows": [
+    { "name": "learn-mcp-step-19-dev-sales-report", "binding": "SALES_REPORT", "class_name": "GenerateSalesReport" }
+  ],
+  "ai": { "binding": "AI" },
+  // Locally, Hyperdrive uses the connection strings in .env (the step-19 branch, shared with production).
+  "hyperdrive": [
+    { "binding": "HYPERDRIVE", "id": "00000000000000000000000000000000" }, // local
+    { "binding": "HYPERDRIVE_ENTERPRISE", "id": "00000000000000000000000000000000" } // local
+  ],
+  "kv_namespaces": [{ "binding": "SETTINGS", "id": "local-settings" }],
+  "d1_databases": [
+    { "binding": "AUTH_DB", "database_name": "learn-mcp-step-19-dev-auth", "database_id": "local-auth", "migrations_dir": "migrations" }
+  ],
+
+  "env": {
+    // ---- Production ------------------------------------------------------------
+    // Neon branch step-19. The Worker the bootcamp grades, at its workers.dev URL
+    // (no custom domain: that needs a domain on this Cloudflare account).
+    "production": {
+      "name": "learn-mcp-step-19",
+      "vars": {
+        "BASE_URL": "https://learn-mcp-step-19.syeda-hoorain-ali8.workers.dev",
+        "CIMD_ALLOWED_HOSTS": "claude.ai,chatgpt.com"
+      },
+      "durable_objects": { "bindings": [{ "name": "USER_STATE", "class_name": "UserState" }] },
+      "queues": {
+        "producers": [
+          { "binding": "ORDER_IMPORTS", "queue": "learn-mcp-step-19-order-imports" },
+          { "binding": "EVENT_QUEUE", "queue": "learn-mcp-step-19-event-delivery" }
+        ],
+        "consumers": [
+          { "queue": "learn-mcp-step-19-event-delivery", "max_batch_size": 5, "max_batch_timeout": 1, "max_retries": 5, "dead_letter_queue": "learn-mcp-step-19-event-delivery-dlq" },
+          { "queue": "learn-mcp-step-19-order-imports", "max_batch_size": 5, "max_batch_timeout": 5, "max_concurrency": 2, "max_retries": 3, "dead_letter_queue": "learn-mcp-step-19-order-imports-dlq" },
+          { "queue": "learn-mcp-step-19-order-imports-dlq", "max_batch_size": 5, "max_batch_timeout": 5, "max_retries": 30 }
+        ]
+      },
+      "workflows": [
+        { "name": "learn-mcp-step-19-sales-report", "binding": "SALES_REPORT", "class_name": "GenerateSalesReport" }
+      ],
+      "ai": { "binding": "AI" },
+      // Made with: npm run neon:hyperdrive (caching off).
+      "hyperdrive": [
+        { "binding": "HYPERDRIVE", "id": "bc57044f28d740bab612fa7c72dc746f" }, // learn-mcp-step-19
+        { "binding": "HYPERDRIVE_ENTERPRISE", "id": "dcbec8f0fd4b4da1b808904fc2506139" } // learn-mcp-step-19-enterprise
+      ],
+      "kv_namespaces": [{ "binding": "SETTINGS", "id": "2a8a3d2676fc44d6b9c3aa6c0ac22e3c" }],
+      "d1_databases": [
+        { "binding": "AUTH_DB", "database_name": "learn-mcp-step-19-auth", "database_id": "9202ffce-d51f-4bc6-8604-ea79772fdac9", "migrations_dir": "migrations" }
+      ]
+    }
+  }
+}

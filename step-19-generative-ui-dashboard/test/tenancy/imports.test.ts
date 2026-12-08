@@ -1,0 +1,211 @@
+// Bulk imports through the real server: the tool, the queue's messages and the
+// consumer, with real Postgres. The queue itself is stood in for, so each test
+// decides when a message is delivered.
+import { createExecutionContext, createMessageBatch, getQueueResult } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import worker from "../../src/index";
+import { GAVE_UP, NO_LONGER_ADMIN, NO_LONGER_MEMBER } from "../../src/imports/consumer";
+import type { ImportMessage } from "../../src/imports/message";
+import { driver } from "../../src/db";
+import { callConfirmed, callTool } from "../client";
+import { addMember, connect, signUp, type User } from "../oauth";
+import { asOwner, createWorld, secretsOf, type Company } from "./world";
+
+const QUEUE = "learn-mcp-step-19-dev-order-imports";
+const DEAD = `${QUEUE}-dlq`;
+
+let alpha: Company;
+let beta: Company;
+let corp: Company;
+const queued: ImportMessage[] = [];
+beforeAll(async () => {
+  ({ alpha, beta, corp } = await createWorld());
+  vi.spyOn(env.ORDER_IMPORTS, "sendBatch").mockImplementation(async (messages) => {
+    for (const { body } of messages as Iterable<{ body: ImportMessage }>) queued.push(structuredClone(body));
+    return undefined as never;
+  });
+}, 90_000);
+beforeEach(() => void (queued.length = 0));
+
+let sequence = 0;
+/** Delivers messages to the Worker's queue handler and says what became of each. */
+async function deliver(bodies: unknown[], queue = QUEUE) {
+  const batch = createMessageBatch(
+    queue,
+    bodies.map((body) => ({ id: `m${++sequence}`, timestamp: new Date(), attempts: 1, body })),
+  );
+  const ctx = createExecutionContext();
+  await worker.queue!(batch, env);
+  return getQueueResult(batch, ctx);
+}
+
+/** A CSV of `count` good rows for this company. */
+const csv = (c: Company, count: number) =>
+  `order_date,customer,product,quantity,unit_price\n${`2025-02-01,${c.name} Secret Buyer,A4 Paper Ream,2,99\n`.repeat(count)}`;
+
+async function start(c: Company, count: number, token = c.token) {
+  const result = await callConfirmed("bulk_import_orders", { csv: csv(c, count) }, token);
+  expect(result.isError, result.content[0]?.text).toBeFalsy();
+  return result.structuredContent.import_id as string;
+}
+
+/** Counts an import's orders as the database's owner, in each company asked about. */
+async function ordersOf(c: Company, importId: string) {
+  const db = asOwner(c.database);
+  await db.exec("BEGIN");
+  await db.rows("SELECT set_config('app.tenant_id', $1, true)", [c.orgId]);
+  const [found] = await db.rows("SELECT count(*)::int AS n FROM orders WHERE org_id = $1 AND order_ref LIKE $2", [
+    c.orgId,
+    `IMP-${importId.slice(0, 8)}-%`,
+  ]);
+  await db.exec("COMMIT");
+  return Number(found!.n);
+}
+
+const status = async (importId: string, token: string) =>
+  (await callTool("get_import_status", { import_id: importId }, token)).structuredContent.import;
+
+/** A second admin of a company, with their own connection. */
+async function secondAdmin(c: Company): Promise<{ user: User; token: string }> {
+  const user = await signUp("helper");
+  await addMember(user.userId, c.orgId, "admin");
+  const { token } = await connect(user, c.orgId);
+  return { user, token };
+}
+
+const membership = (user: User, c: Company, sql: string) =>
+  env.AUTH_DB.prepare(sql).bind(user.userId, c.orgId).run();
+
+describe("a bulk import", { timeout: 60_000 }, () => {
+  it("answers at once, sends rows in messages of 50 with the tenant envelope, then saves them", async () => {
+    const id = await start(alpha, 120);
+    expect(queued.map((m) => m.rows.length)).toEqual([50, 50, 20]);
+    for (const message of queued) {
+      expect(message).toMatchObject({ orgId: alpha.orgId, userId: alpha.owner.userId, importId: id });
+      expect(message.requestId).toBe(queued[0]!.requestId);
+    }
+    expect(await status(id, alpha.token)).toMatchObject({ status: "running", saved: 0 });
+
+    const result = await deliver(queued);
+    expect(result.explicitAcks).toHaveLength(3);
+    expect(await status(id, alpha.token)).toMatchObject({ status: "finished", saved: 120, failed: 0 });
+    expect(await ordersOf(alpha, id)).toBe(120);
+  });
+
+  it("orders once when the queue delivers a message again", async () => {
+    const id = await start(alpha, 3);
+    await deliver(queued);
+    await deliver(queued);
+    expect(await ordersOf(alpha, id)).toBe(3);
+  });
+
+  it("writes an enterprise company's rows to its own database", async () => {
+    const id = await start(corp, 2);
+    await deliver(queued);
+    expect(await ordersOf(corp, id)).toBe(2);
+    expect(await ordersOf({ ...corp, database: "shared" }, id)).toBe(0);
+  });
+
+  it("is for admins only", async () => {
+    const user = await signUp("clerk");
+    await addMember(user.userId, alpha.orgId);
+    const { token } = await connect(user, alpha.orgId);
+    const result = await callConfirmed("bulk_import_orders", { csv: csv(alpha, 1) }, token);
+    expect(result.content[0]?.text).toContain("403 Forbidden");
+    expect(queued).toEqual([]);
+  });
+});
+
+describe("tenant isolation of imports", { timeout: 60_000 }, () => {
+  it("can't write into another company, whatever a message claims", async () => {
+    const id = await start(alpha, 2);
+    const real = queued[0]!;
+    const forged = [
+      { ...real, orgId: beta.orgId }, // another company, where this user is nobody
+      { ...real, orgId: beta.orgId, userId: beta.owner.userId }, // its admin, but not its import
+      { ...real, userId: beta.owner.userId }, // a stranger in this company
+      { ...real, orgId: corp.orgId, userId: corp.owner.userId },
+    ];
+    const result = await deliver(forged);
+    expect(result.explicitAcks).toHaveLength(forged.length);
+    for (const c of [alpha, beta, corp]) expect(await ordersOf(c, id)).toBe(0);
+    // None of it stopped or spoiled the real import.
+    await deliver([real]);
+    expect(await status(id, alpha.token)).toMatchObject({ status: "finished", saved: 2 });
+  });
+
+  it("shows an import to its company's admins, and to nobody in another company", async () => {
+    const id = await start(alpha, 1);
+    const colleague = await secondAdmin(alpha);
+    expect(await status(id, colleague.token)).toMatchObject({ import_id: id });
+    for (const token of [beta.token, corp.token]) {
+      const result = await callTool("get_import_status", { import_id: id }, token);
+      expect(result.structuredContent.import).toBeNull();
+      expect(JSON.stringify(result)).not.toMatch(secretsOf(alpha));
+    }
+  });
+});
+
+describe("authority at run time", { timeout: 60_000 }, () => {
+  it.each([
+    ["removed", 'DELETE FROM "member" WHERE "userId" = ? AND "organizationId" = ?', NO_LONGER_MEMBER],
+    ["demoted", `UPDATE "member" SET "role" = 'member' WHERE "userId" = ? AND "organizationId" = ?`, NO_LONGER_ADMIN],
+  ])("refuses the remaining batches of a user %s mid-import", async (_what, sql, reason) => {
+    const helper = await secondAdmin(alpha);
+    const id = await start(alpha, 120, helper.token);
+    await deliver([queued[0]]);
+    expect(await ordersOf(alpha, id)).toBe(50);
+
+    await membership(helper.user, alpha, sql);
+    const result = await deliver(queued.slice(1));
+    expect(result.explicitAcks).toHaveLength(2);
+    expect(await ordersOf(alpha, id)).toBe(50);
+
+    const db = asOwner("shared");
+    await db.exec("BEGIN");
+    await db.rows("SELECT set_config('app.tenant_id', $1, true)", [alpha.orgId]);
+    const [stopped] = await db.rows("SELECT refused_reason FROM imports WHERE import_id = $1::uuid", [id]);
+    await db.exec("COMMIT");
+    expect(stopped!.refused_reason).toBe(reason);
+  });
+});
+
+describe("failures", { timeout: 60_000 }, () => {
+  it("retries a message when the database can't be reached", async () => {
+    const id = await start(alpha, 1);
+    const working = vi.mocked(driver.open).getMockImplementation()!;
+    vi.mocked(driver.open).mockImplementation(() => {
+      throw new Error("unreachable");
+    });
+    const result = await deliver(queued).finally(() => void vi.mocked(driver.open).mockImplementation(working));
+    expect(result.explicitAcks).toEqual([]);
+    expect(result.retryMessages).toHaveLength(1);
+    await deliver(queued);
+    expect(await ordersOf(alpha, id)).toBe(1);
+  });
+
+  it("finishes an import whose message reached the dead-letter queue", async () => {
+    const id = await start(alpha, 2);
+    await deliver(queued, DEAD);
+    const found = await status(id, alpha.token);
+    expect(found).toMatchObject({ status: "finished", saved: 0, failed: 2 });
+    expect(found.failures[0].reason).toBe(GAVE_UP);
+    // A late copy on the first queue changes nothing.
+    await deliver(queued);
+    expect(await ordersOf(alpha, id)).toBe(0);
+  });
+
+  it("drops a message that isn't an import", async () => {
+    const result = await deliver([{ hello: "there" }]);
+    expect(result.explicitAcks).toHaveLength(1);
+  });
+
+  it("stops an import that couldn't be queued", async () => {
+    vi.mocked(env.ORDER_IMPORTS.sendBatch).mockRejectedValueOnce(new Error("Too Many Requests"));
+    const result = await callConfirmed("bulk_import_orders", { csv: csv(alpha, 1) }, alpha.token);
+    expect(result.isError).toBe(true);
+    const latest = await callTool("get_import_status", {}, alpha.token);
+    expect(latest.structuredContent.import).toMatchObject({ status: "refused", saved: 0 });
+  });
+});

@@ -1,0 +1,14 @@
+[
+  { "company": "retailer", "question": "How much can I knock off for a brand new shop?", "expect": { "document": "discounts", "line": 3 } },
+  { "company": "retailer", "question": "Can a buyer bring back an item they have already opened?", "expect": { "document": "returns", "line": 4 } },
+  { "company": "retailer", "question": "A product arrived broken. Do we replace it or refund it?", "expect": { "document": "returns", "line": 5 } },
+  { "company": "retailer", "question": "When can a new customer start paying us later?", "expect": { "document": "credit-terms", "line": 3 } },
+  { "company": "retailer", "question": "Who has to sign off a very large discount?", "expect": { "document": "discounts", "line": 5 } },
+  { "company": "retailer", "question": "What is the capital of France?", "expect": "abstain" },
+  { "company": "distributor", "question": "Can I give a 15% discount to a new customer?", "expect": { "document": "discounts", "line": 3 } },
+  { "company": "distributor", "question": "What is our returns rule for opened items?", "expect": { "document": "returns", "line": 3 } },
+  { "company": "distributor", "question": "The cartons were crushed on the truck. How soon must the shop report it?", "expect": { "document": "returns", "line": 5 } },
+  { "company": "distributor", "question": "Do first-time buyers need to pay before we ship?", "expect": { "document": "credit-terms", "line": 3 } },
+  { "company": "distributor", "question": "What happens if a customer pays late?", "expect": { "document": "credit-terms", "line": 5 } },
+  { "company": "distributor", "question": "How many days of annual leave do staff get?", "expect": "abstain" }
+]
