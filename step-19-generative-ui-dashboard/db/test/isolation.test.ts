@@ -14,7 +14,7 @@ import { customRange, salesDashboard, salesForecast } from "../../src/sales/dash
 import { answerQuestion, QUESTION_NAMES } from "../../src/sales/questions";
 import { describeSchema } from "../../src/sales/schema";
 import { saveDocument, searchPolicies } from "../../src/search/policies";
-import { findProducts } from "../../src/search/products";
+import { findProducts, listProducts } from "../../src/search/products";
 import { applyMigrations } from "../../scripts/lib/migrate";
 import { MIGRATIONS, runnerFor } from "./database";
 import { RIVAL, toolsFor } from "./tools";
@@ -204,6 +204,8 @@ async function dataMatrix({ plant = noPlant, outsideForTenant = false }: Options
       ["show_sales_dashboard", { from: "2000-01-01", to: "2099-12-31" }, true],
       ["search_sales_policy", { question: "rule" }, false],
       ["find_products", { query: "description" }, false],
+      // The rival's catalog, listed by name: only its own product.
+      ["find_products", { limit: 50 }, true],
     ];
     for (const [name, args, own] of reads) {
       const answer = await text(name, args);
@@ -249,6 +251,7 @@ function operations(orgId: string): [string, (q: Query) => Promise<unknown>][] {
     ["describe_schema", (q) => describeSchema(q, orgId)],
     ["search_sales_policy", (q) => searchPolicies(q, orgId, NEAR, EVERYTHING)],
     ["find_products", (q) => findProducts(q, orgId, NEAR, EVERYTHING)],
+    ["find_products listing", (q) => listProducts(q, orgId, 50)],
     ["add_policy_document", async (q) => {
       await saveDocument(q, orgId, "tester", { id: "returns", title: "Returns", file: "returns.md" }, [{ line: 1, content: "New rule" }], [NEAR], "test-words-v1");
       return q("SELECT org_id, document_id, line, content FROM policy_passages WHERE org_id = $1 ORDER BY 1, 2, 3", [orgId]);

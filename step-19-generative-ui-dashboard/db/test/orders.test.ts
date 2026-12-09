@@ -232,3 +232,13 @@ describe("create_order with an idempotency key", () => {
   });
 
 });
+
+describe("find_products with no query", () => {
+  it("lists the catalog in name order, so \"the first product\" has an answer", async () => {
+    const { structuredContent } = await call("find_products", { limit: 50 });
+    const names = structuredContent.products.map((p: { name: string }) => p.name);
+    expect(names.length).toBeGreaterThan(1);
+    expect(names).toEqual([...names].sort((a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)));
+    expect(structuredContent.products[0].similarity).toBeNull();
+  });
+});

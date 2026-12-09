@@ -1,9 +1,11 @@
 // Acts as one company and tries every way across to another. A test passes only
 // if the attempt fails.
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import { inCompany } from "../../src/db";
 import { resolveTenant } from "../../src/tenant";
+import { tenantObjectName } from "../../src/tenancy/names";
 import { databaseFor, directory, SHARED } from "../../src/tenancy/router";
 import { QUESTION_NAMES } from "../../src/sales/questions";
 import { COMPARISON_NAMES } from "../../src/sales/compare";
@@ -80,12 +82,12 @@ describe("guessing another company's records", () => {
     const byName = await callTool("list_orders", { customer: `${target.name} Secret Buyer` }, alpha.token);
     expect(JSON.stringify(byName)).not.toContain(`SO-${target.name.toUpperCase()}-1`);
 
-    const order = await callTool(
+    const order = await callConfirmed(
       "create_order",
       { customer: `${target.name} Secret Buyer`, items: [{ product: "A4 Paper Ream", quantity: 1 }] },
       alpha.token,
     );
-    const missing = await callTool(
+    const missing = await callConfirmed(
       "create_order",
       { customer: "Nowhere Mart", items: [{ product: "A4 Paper Ream", quantity: 1 }] },
       alpha.token,
@@ -236,7 +238,7 @@ describe("the screens", { timeout: 60_000 }, () => {
     // What the form sends, with the customer swapped for one it never listed.
     for (const other of others(alpha)) {
       const email = `${other.name.toLowerCase()}@secret.example`;
-      const result = await callTool(
+      const result = await callConfirmed(
         "create_order",
         { customer: email, items: [{ product: "A4 Paper Ream", quantity: 1 }] },
         alpha.token,
@@ -522,7 +524,17 @@ describe("a company's life", { timeout: 30_000 }, () => {
 // to one company only. Two copies arriving at once are kept apart by the advisory
 // lock in createOrder. These tests live here so that only one file builds the
 // companies.
-describe("create_order's idempotency key", () => {
+// The two saves share one function, so the key is tested through the form's,
+// which asks no confirmation and so stays under the write limit.
+describe("an order's idempotency key", () => {
+  // The tests above spend most of each owner's 20 writes a minute (each confirmed
+  // order is two calls), so these start with a clean count.
+  beforeAll(async () => {
+    for (const c of [alpha, beta]) {
+      const state = env.USER_STATE.getByName(tenantObjectName({ orgId: c.orgId, userId: c.owner.userId }));
+      await runInDurableObject(state, (_object, ctx) => ctx.storage.kv.delete("writes"));
+    }
+  });
   const order = (key: string) => ({
     customer: "Sunrise Mart",
     items: [{ product: "A4 Paper Ream", quantity: 1 }],
@@ -538,8 +550,8 @@ describe("create_order's idempotency key", () => {
   it("makes one order when the same call arrives twice at once", async () => {
     const key = `key-${crypto.randomUUID()}`;
     const [a, b] = await Promise.all([
-      callTool("create_order", order(key), alpha.token),
-      callTool("create_order", order(key), alpha.token),
+      callTool("save_order_form", order(key), alpha.token),
+      callTool("save_order_form", order(key), alpha.token),
     ]);
     expect(a.isError, a.content[0]?.text).toBeFalsy();
     expect(b.isError, b.content[0]?.text).toBeFalsy();
@@ -548,8 +560,8 @@ describe("create_order's idempotency key", () => {
 
   it("stays inside its company", async () => {
     const key = `key-${crypto.randomUUID()}`;
-    const mine = await callTool("create_order", order(key), alpha.token);
-    const theirs = await callTool("create_order", order(key), beta.token);
+    const mine = await callTool("save_order_form", order(key), alpha.token);
+    const theirs = await callTool("save_order_form", order(key), beta.token);
     expect(mine.isError, mine.content[0]?.text).toBeFalsy();
     expect(theirs.isError, theirs.content[0]?.text).toBeFalsy();
     // Beta got its own order, not Alpha's.

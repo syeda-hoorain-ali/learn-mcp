@@ -67,27 +67,28 @@ The failures left, and why I left them:
 
 ## Where generative UI helped, and where a fixed screen would have been better
 
-<!-- Draft from my evaluation results. Rewrite it in your own words before committing. -->
+I ran the same 20 questions by hand in Claude and in ChatGPT, and each app got 17 right. That result is what I base this section on. I could not run the automated `evals:dashboard` check, because I have no Claude API credits, so every number here comes from my own manual run.
 
-Helped:
+**Where generative UI helped me**
 
-- One question brings the right screen. "How did we do last quarter?" opens the dashboard and "what will next quarter look like?" opens the forecast, with no menu to learn. It worked for 17 of 20 prompts in each app.
-- The same blocks (KPI cards, charts) serve many questions, because the model picks the period and the tool. I didn't have to build a screen for each question.
-- One server gives the same screens in Claude and ChatGPT.
+- I never had to build a menu. I just asked "how did we do last quarter?" and the dashboard opened, or "what will next quarter look like?" and the forecast opened. A new user doesn't have to learn where anything is.
+- I built the cards and charts once, and the model reuses them for many different questions by choosing the period and the tool. I did not have to make one screen per question.
+- One server gave the same screens in Claude and in ChatGPT, so I didn't build things twice.
 
-A fixed screen would have been better:
+**Where a fixed screen would have been better**
 
-- When the question doesn't name the subject. "How is the year going?" (prompt 3) opened nothing in Claude. A dashboard button always opens the dashboard.
-- When the same numbers are checked again and again. The model sometimes chose another sales tool (prompts 5, 9 and 20), so the same question can bring a different screen. Someone who looks at the same figures every Monday wants the same page.
-- When the model retells the screen. In the forecast, ChatGPT's words said one span and the widget showed another. A fixed page has one source of truth. I fixed the tool, but the model can still retell a result wrongly.
-- Getting the right screen took tuning: four tool descriptions had to say which tool to use instead.
+- When the question doesn't say what it is about. "How is the year going?" made Claude answer from its own memory and open nothing. A dashboard button always opens the dashboard.
+- When someone checks the same numbers every week. The model sometimes picked a different sales tool for the same kind of question (prompts 5, 9 and 20), so the screen changed even though the numbers were right. A person who looks at the figures every Monday wants the same page each time.
+- When the model describes the screen in words. With the forecast, ChatGPT wrote one date range while my screen showed another. I fixed my tool, but a model can still describe a result wrongly, and a fixed page has no such problem.
+- It took work to get the right screen. I had to rewrite four tool descriptions so the model knew which tool to use instead.
 
-My view: generative UI for questions people ask in their own words, and a fixed screen for routine monitoring.
+**My conclusion:** generative UI is good for questions people ask in their own words, and a fixed screen is better for routine checking, where the same page every time matters more than flexibility. A real product could use both: a fixed dashboard page, plus the model for everything else.
 
 ## Fixes after grading
 
 - **A stalled import can be resumed** (from step 16). An import keeps its rows (`015_import_rows_kept.sql`), and `resume_import` puts the rows never written back on the queue, for the admin who started it, after 30 quiet minutes. The consumer skips rows that already have a result, so nothing is saved twice.
 - **Settings and invitations ask first** (from step 16). `update_company_settings` and `invite_member` use the same confirmation as the destructive tools: the person types `save` or `invite`.
+- **Carried from step 18's manual test run:** `create_order` is confirmed by the server (the order form saves through a hidden `save_order_form`), `find_products` without a query lists the catalogue, `compare_designs` says it is for why the old spreadsheet was wrong, and the retailer discount rule says "No approval can raise this". I did not rerun the 20 dashboard prompts after this, so the 17 of 20 above were measured before it.
 - **Carried from steps 6 to 15:** settings cached for 60 seconds and rewritten on update, fourteen retrieval questions with seven answer checks, the policy search description, and the distributor's "No approval can raise this" rule. The retry tests moved into `cross-tenant.test.ts`.
 
 ## Screenshots
