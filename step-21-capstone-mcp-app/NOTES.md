@@ -2,7 +2,9 @@
 
 **Live MCP URL:** `https://learn-mcp-step-21.syeda-hoorain-ali.workers.dev/mcp`
 
-> Status: deployed on 2026-12-09. Results below are what was actually run. The screenshots are saved. CLIENT.md was done with a simulated client (a Claude agent), and says so. The demo video and the defence are still to do.
+**Project defence video:** https://youtu.be/HcF10WHLLHs
+
+> Status: deployed on 2026-12-09. Results below are what was actually run. The screenshots are saved. CLIENT.md was done with a simulated client (a Claude agent), and says so. The defence video is recorded (link above). The demo video is still to do.
 
 ## In my words
 
