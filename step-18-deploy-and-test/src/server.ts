@@ -70,7 +70,7 @@ export function createServer(tenant: Tenant): McpServer {
   registerSalesTools(server, database, tenant);
   // For changes that raise events: they are queued for publishing around it.
   const saving: SalesDatabase = (run) => announcing(env, tenant, () => database(run));
-  registerOrderTools(server, database, tenant, saving);
+  registerOrderTools(server, database, tenant, confirm, saving);
   registerSearchTools(server, database, embedderFrom(env), tenant, confirm);
   registerCompanyTools(
     server,

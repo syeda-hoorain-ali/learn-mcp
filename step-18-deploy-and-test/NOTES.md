@@ -2,6 +2,8 @@
 
 Staging: https://learn-mcp-step-18-staging.syeda-hoorain-ali8.workers.dev/mcp
 
+**Defence video:** https://youtu.be/1TYGvAvMpuY
+
 # Step 18 notes
 
 ## In my words

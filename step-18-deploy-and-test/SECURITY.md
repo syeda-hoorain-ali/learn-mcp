@@ -70,7 +70,8 @@ Status words: **Fixed** means step 16 added a control and a test. **Proved** mea
 - **SSRF.** A Worker can check what a host name points to just before calling it, but can't force the connection to that address.
 - **Sign-up without email checks.** The rate limit slows bulk sign-ups from one address but not from many. Nobody can reach a company without being added to it, so an account alone gives no data.
 - **A stalled import is repaired by hand.** `resume_import` has to be called by the admin who started the import: a resumed message carries that person, whose role is checked again when it runs. Imports started before the rows were kept can't be resumed. The kept rows stay with the import, under the company's row-level security.
-- **Not confirmed on purpose.** `create_order`, `submit_draft`, `approve_report` and `resume_import` change data but are not destructive. `resume_import` only finishes an import that was already confirmed. Each is admin-checked or user-owned and rate limited.
+- **Orders are confirmed by the server.** In the step 18 test run, Haiku 5.5 placed an order without asking, though `create_order`'s description told it to. So `create_order` now asks through the server's confirmation (type "order"), like the other writes. The order form already has its own review screen and Save button, so it saves through `save_order_form`, which is marked `visibility: ["app"]`: the chat app hides it from the model and only the form calls it. A client that ignores that mark could call it directly, but such a client can also answer its own confirmations, so this protects against the model's mistakes, not against the person's own client.
+- **Not confirmed on purpose.** `submit_draft`, `approve_report` and `resume_import` change data but are not destructive. `resume_import` only finishes an import that was already confirmed. Each is admin-checked or user-owned and rate limited.
 
 ## Secrets and how to rotate each
 

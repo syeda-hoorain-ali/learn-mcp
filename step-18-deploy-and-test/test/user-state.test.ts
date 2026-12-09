@@ -97,6 +97,7 @@ describe("the draft", () => {
 describe("every write tool", () => {
   const WRITE_CALLS: [string, Record<string, unknown>][] = [
     ["create_order", { customer: "A", items: [{ product: "B", quantity: 1 }] }],
+    ["save_order_form", { customer: "A", items: [{ product: "B", quantity: 1 }], idempotency_key: "key-12345678" }],
     ["add_to_draft", { customer: "A" }],
     ["clear_draft", {}],
     ["submit_draft", {}],

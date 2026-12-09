@@ -7,7 +7,8 @@ export interface Product {
   category: string;
   list_price: number;
   description: string;
-  similarity: number;
+  /** How close to the question. Null when the catalog was listed with no question. */
+  similarity: number | null;
 }
 
 /** What is embedded for a product. */
@@ -40,4 +41,27 @@ export async function findProducts(
       similarity: Math.round(Number(row.similarity) * 1000) / 1000,
     }))
     .filter((found) => found.similarity >= thresholds.product);
+}
+
+/**
+ * The catalog itself, in name order, for when the user asks by position ("the
+ * first product in our range") rather than by meaning. No embedding is needed.
+ */
+export async function listProducts(query: Query, orgId: string, limit: number): Promise<Product[]> {
+  const rows = await query(
+    `SELECT p.name, c.name AS category, p.list_price, p.description
+     FROM products p
+     JOIN categories c ON c.org_id = p.org_id AND c.category_id = p.category_id
+     WHERE p.org_id = $1
+     ORDER BY p.name
+     LIMIT $2`,
+    [orgId, limit],
+  );
+  return rows.map((row) => ({
+    name: String(row.name),
+    category: String(row.category),
+    list_price: Number(row.list_price),
+    description: String(row.description ?? ""),
+    similarity: null,
+  }));
 }

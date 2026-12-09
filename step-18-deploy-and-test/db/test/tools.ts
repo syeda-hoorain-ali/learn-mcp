@@ -52,7 +52,7 @@ export function toolsFor(orgId: string, db: SalesDatabase) {
   } as unknown as McpServer;
   const tenant = { orgId, userId: "tester", role: "member" as const, tier: "shared" as const, database: "HYPERDRIVE" };
   registerSalesTools(server, db, tenant);
-  registerOrderTools(server, db, tenant);
+  registerOrderTools(server, db, tenant, async () => ({ go: true }));
   // These tests are about the data. Confirmations are tested in test/security/.
   registerSearchTools(server, db, near, tenant, async () => ({ go: true }));
 

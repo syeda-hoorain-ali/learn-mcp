@@ -1,5 +1,5 @@
 // The order form. The user fills it in, checks it, and only then "Save order"
-// calls create_order. The server prices the order and checks the company again.
+// calls save_order_form. The server prices the order and checks the company again.
 import { useState } from "react";
 import { Select } from "./select";
 import { canCallTools, dataOf, Header, money, mount, Note, textOf, type Screen, type ToolResult } from "./shared";
@@ -93,7 +93,7 @@ function OrderForm({ app, input, result }: Screen<Prefill>) {
     let answer: ToolResult;
     try {
       answer = await app.callServerTool({
-        name: "create_order",
+        name: "save_order_form",
         arguments: {
           customer,
           items: priced.map((l) => ({ product: l.product, quantity: l.count })),

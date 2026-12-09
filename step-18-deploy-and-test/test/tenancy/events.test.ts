@@ -78,7 +78,7 @@ const remove = (user: User, c: Company) =>
   env.AUTH_DB.prepare('DELETE FROM "member" WHERE "userId" = ? AND "organizationId" = ?').bind(user.userId, c.orgId).run();
 
 async function order(c: Company, token: string, quantity = 1) {
-  const result = await callTool(
+  const result = await callConfirmed(
     "create_order",
     { customer: `${c.name} Secret Buyer`, items: [{ product: product[c.name], quantity }] },
     token,
