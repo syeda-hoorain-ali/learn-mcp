@@ -52,7 +52,10 @@ async function call(url, token, name) {
     }),
   });
   const text = await response.text();
-  const body = text.includes("data:") ? text.match(/data: (.*)/)?.[1] : text;
+  // Decide by the content type: the server icon in _meta is a "data:" URL, so
+  // looking for "data:" in the text would mistake a JSON answer for a stream.
+  const stream = response.headers.get("content-type")?.includes("text/event-stream");
+  const body = stream ? text.match(/^data: (.*)$/m)?.[1] : text;
   const result = body ? JSON.parse(body).result : undefined;
   // An empty or failed answer must fail the check, never pass it by accident.
   if (response.status === 200 && (!result || result.isError)) {
