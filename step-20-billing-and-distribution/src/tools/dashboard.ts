@@ -91,12 +91,19 @@ export function registerDashboardTools(server: McpServer, db: SalesDatabase, { o
       description:
         "Estimate the user's company's revenue and orders for the coming months, from a straight-line trend through its last twelve finished months, with a likely range, shown as a chart. Use it when the user asks what to expect, for a forecast or a projection, or what next month or quarter may look like. Always call it an estimate based on the recent trend, not a promise, and mention the range. It can't see seasons or one-off orders.",
       inputSchema: z.strictObject({
-        months: z.number().int().min(1).max(6).default(3).describe("How many months ahead, from next month. 3 for a quarter."),
+        months: z
+          .number()
+          .int()
+          .min(1)
+          .max(6)
+          .default(3)
+          .describe("How many whole months ahead, starting next month (this month isn't finished, so it is shown apart). 3 for the next quarter."),
       }),
       outputSchema: z.object({
         currency: z.string(),
         method: z.string(),
         history: z.array(z.object({ month: z.string(), revenue: z.number(), orders: z.number() })),
+        this_month: z.object({ month: z.string(), revenue_so_far: z.number(), orders_so_far: z.number(), estimate: z.number() }),
         forecast: z.array(z.object({ month: z.string(), revenue: z.number(), low: z.number(), high: z.number(), orders: z.number() })),
         total: z.object({ revenue: z.number(), low: z.number(), high: z.number(), orders: z.number() }),
       }),
@@ -121,6 +128,7 @@ export function registerDashboardTools(server: McpServer, db: SalesDatabase, { o
           "",
           `Estimate in ${currency} for ${forecast.forecast.map((m) => m.month).join(", ")}: revenue ${forecast.total.revenue} (likely ${forecast.total.low} to ${forecast.total.high}), about ${forecast.total.orders} orders.`,
           ...forecast.forecast.map((m) => `- ${m.month}: ${m.revenue} (${m.low} to ${m.high}), ${m.orders} orders`),
+          `This month, ${forecast.this_month.month}, isn't finished: ${forecast.this_month.revenue_so_far} from ${forecast.this_month.orders_so_far} orders so far, against a trend of about ${forecast.this_month.estimate} for the whole month.`,
           forecast.method,
         ].join("\n");
         return { content: [{ type: "text", text }], structuredContent: { currency, ...forecast } };

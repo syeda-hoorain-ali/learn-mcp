@@ -13,7 +13,7 @@ import { createOrder } from "../../src/sales/orders";
 import { MAX_SUBSCRIPTIONS } from "../../src/state/user-state";
 import { tenantObjectName } from "../../src/tenancy/names";
 import { databaseFor, directory } from "../../src/tenancy/router";
-import { callTool, rpc, send } from "../client";
+import { callConfirmed, callTool, rpc, send } from "../client";
 import { addMember, call, connect, RESOURCE, signUp, type User } from "../oauth";
 import { asOwner, createWorld, secretsOf, type Company } from "./world";
 
@@ -78,7 +78,7 @@ const remove = (user: User, c: Company) =>
   env.AUTH_DB.prepare('DELETE FROM "member" WHERE "userId" = ? AND "organizationId" = ?').bind(user.userId, c.orgId).run();
 
 async function order(c: Company, token: string, quantity = 1) {
-  const result = await callTool(
+  const result = await callConfirmed(
     "create_order",
     { customer: `${c.name} Secret Buyer`, items: [{ product: product[c.name], quantity }] },
     token,
@@ -238,11 +238,11 @@ describe("the monthly target", { timeout: 60_000 }, () => {
     const { token } = await colleague(beta);
     await order(beta, token);
     expect(await reached(beta)).toBe(0);
-    await callTool("update_company_settings", { monthly_sales_target: 1 }, token);
+    await callConfirmed("update_company_settings", { monthly_sales_target: 1 }, token);
     await order(beta, token);
     await order(beta, token);
     expect(await reached(beta)).toBe(1);
-    await callTool("update_company_settings", { monthly_sales_target: 2 }, token);
+    await callConfirmed("update_company_settings", { monthly_sales_target: 2 }, token);
     await order(beta, token);
     expect(await reached(beta)).toBe(2);
     const listed = await callTool("list_recent_events", { event: "sales.threshold_reached" }, token);
@@ -251,7 +251,7 @@ describe("the monthly target", { timeout: 60_000 }, () => {
 
   it("can't be set by a member", async () => {
     const { token } = await colleague(beta, "member");
-    const result = await callTool("update_company_settings", { monthly_sales_target: 3 }, token);
+    const result = await callConfirmed("update_company_settings", { monthly_sales_target: 3 }, token);
     expect(result.isError).toBe(true);
   });
 });

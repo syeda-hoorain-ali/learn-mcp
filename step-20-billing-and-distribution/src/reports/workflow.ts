@@ -28,6 +28,10 @@ import {
   setProgress,
 } from "./store";
 import { summarise, totalsOf, type PageTotals } from "./summary";
+import { planAllows } from "../state/company-usage";
+
+export const OVER_PLAN =
+  "Stopped: the company's plan changed and this month's report-years are now over its limit, so the report was not built.";
 
 export const PAGE_SIZE = 100;
 // The free plan limits how many connections one run may open.
@@ -85,6 +89,11 @@ export async function runReport(env: Env, params: ReportParams, step: WorkflowSt
             ? endReport(query, orgId, reportId, "cancelled", STARTER_GONE_WAITING)
             : endReport(query, orgId, reportId, "refused", STARTER_GONE),
         );
+        return { upTo: null };
+      }
+      // The plan, now: a cancelled subscription stops a report not yet built.
+      if (!(await planAllows(env, orgId, "reportYears"))) {
+        await write((query) => endReport(query, orgId, reportId, "refused", OVER_PLAN));
         return { upTo: null };
       }
       return inReportDatabase(env, orgId, async (query) => {

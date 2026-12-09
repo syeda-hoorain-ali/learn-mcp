@@ -18,6 +18,7 @@ const SCREENS = [
   "forecast",
   "draft",
   "import-status",
+  "plan",
 ];
 
 for (const [index, name] of SCREENS.entries()) {

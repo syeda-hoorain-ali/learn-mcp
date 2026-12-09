@@ -97,6 +97,7 @@ describe("the draft", () => {
 describe("every write tool", () => {
   const WRITE_CALLS: [string, Record<string, unknown>][] = [
     ["create_order", { customer: "A", items: [{ product: "B", quantity: 1 }] }],
+    ["save_order_form", { customer: "A", items: [{ product: "B", quantity: 1 }], idempotency_key: "key-12345678" }],
     ["add_to_draft", { customer: "A" }],
     ["clear_draft", {}],
     ["submit_draft", {}],
@@ -109,6 +110,9 @@ describe("every write tool", () => {
     ["add_policy_document", { document: "returns", title: "Returns", text: "1. A rule." }],
     ["invite_member", { email: "x@example.com" }],
     ["remove_member", { email: "x@example.com" }],
+    ["upgrade_plan", { plan: "pro" }],
+    ["manage_subscription", {}],
+    ["resume_import", { import_id: "00000000-0000-4000-8000-000000000000" }],
   ];
 
   it("is refused over the limit, with when to try again, while reading still works", async () => {

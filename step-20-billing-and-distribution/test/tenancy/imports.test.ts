@@ -1,11 +1,14 @@
 // Bulk imports through the real server: the tool, the queue's messages and the
 // consumer, with real Postgres. The queue itself is stood in for, so each test
 // decides when a message is delivered.
-import { createExecutionContext, createMessageBatch, getQueueResult } from "cloudflare:test";
+import { createExecutionContext, createMessageBatch, getQueueResult, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../../src/index";
-import { GAVE_UP, NO_LONGER_ADMIN, NO_LONGER_MEMBER } from "../../src/imports/consumer";
+import { GAVE_UP, NO_LONGER_ADMIN, NO_LONGER_MEMBER, OVER_PLAN } from "../../src/imports/consumer";
+import type { PlanId } from "../../src/billing/plans";
+import { CompanyUsage } from "../../src/state/company-usage";
+import { tenantObjectName } from "../../src/tenancy/names";
 import type { ImportMessage } from "../../src/imports/message";
 import { driver } from "../../src/db";
 import { callConfirmed, callTool } from "../client";
@@ -169,6 +172,33 @@ describe("authority at run time", { timeout: 60_000 }, () => {
     await db.exec("COMMIT");
     expect(stopped!.refused_reason).toBe(reason);
   });
+
+  it("stops the remaining batches when the subscription is cancelled mid-import", async () => {
+    const id = await start(alpha, 120);
+    await deliver([queued[0]]);
+    expect(await ordersOf(alpha, id)).toBe(50);
+
+    // Earlier this month the company imported more on Team. Then Stripe says the
+    // subscription ended, so the company is on Free, already over its 200 rows.
+    const usage = env.COMPANY_USAGE.getByName(tenantObjectName.forCompany(alpha));
+    expect((await usage.reserve({ importRows: 300 })).allowed).toBe(true);
+    const plan = vi.spyOn(CompanyUsage.prototype as unknown as { plan: () => PlanId }, "plan");
+    plan.mockReturnValue("free");
+    try {
+      const result = await deliver(queued.slice(1));
+      expect(result.explicitAcks).toHaveLength(2);
+    } finally {
+      plan.mockReturnValue("team");
+    }
+    expect(await ordersOf(alpha, id)).toBe(50);
+
+    const db = asOwner("shared");
+    await db.exec("BEGIN");
+    await db.rows("SELECT set_config('app.tenant_id', $1, true)", [alpha.orgId]);
+    const [stopped] = await db.rows("SELECT refused_reason FROM imports WHERE import_id = $1::uuid", [id]);
+    await db.exec("COMMIT");
+    expect(stopped!.refused_reason).toBe(OVER_PLAN);
+  });
 });
 
 describe("failures", { timeout: 60_000 }, () => {
@@ -207,5 +237,62 @@ describe("failures", { timeout: 60_000 }, () => {
     expect(result.isError).toBe(true);
     const latest = await callTool("get_import_status", {}, alpha.token);
     expect(latest.structuredContent.import).toMatchObject({ status: "refused", saved: 0 });
+  });
+});
+
+describe("a stalled import", { timeout: 60_000 }, () => {
+  // The tests above spend most of each owner's 20 writes a minute, so these start with a clean count.
+  beforeAll(async () => {
+    for (const c of [alpha, beta]) {
+      const state = env.USER_STATE.getByName(tenantObjectName({ orgId: c.orgId, userId: c.owner.userId }));
+      await runInDurableObject(state, (_object, ctx) => ctx.storage.kv.delete("writes"));
+    }
+  });
+
+  /** Makes an import look quiet for an hour, as the database's owner. */
+  async function backdate(c: Company, importId: string) {
+    const db = asOwner(c.database);
+    await db.exec("BEGIN");
+    await db.rows("SELECT set_config('app.tenant_id', $1, true)", [c.orgId]);
+    await db.rows(
+      "UPDATE imports SET created_at = now() - interval '1 hour', queued_at = now() - interval '1 hour' WHERE org_id = $1 AND import_id = $2::uuid",
+      [c.orgId, importId],
+    );
+    await db.exec("COMMIT");
+  }
+
+  it("is resumed by the admin who started it: only the lost rows go back on the queue", async () => {
+    const id = await start(alpha, 60);
+    // The first message arrives; the second is lost on the way.
+    const [first] = queued.splice(0);
+    await deliver([first]);
+    expect(await callTool("resume_import", { import_id: id }, alpha.token)).toMatchObject({ isError: true });
+    await backdate(alpha, id);
+    expect(await status(id, alpha.token)).toMatchObject({ status: "stalled", saved: 50, not_written: 10 });
+
+    const resumed = await callTool("resume_import", { import_id: id }, alpha.token);
+    expect(resumed.structuredContent).toEqual({ import_id: id, queued_rows: 10 });
+    expect(queued.map((m) => m.rows.map((r) => r.n))).toEqual([[51, 52, 53, 54, 55, 56, 57, 58, 59, 60]]);
+    expect(queued[0]).toMatchObject({ orgId: alpha.orgId, userId: alpha.owner.userId, importId: id });
+    expect(await status(id, alpha.token)).toMatchObject({ status: "running" });
+    await deliver(queued);
+    expect(await status(id, alpha.token)).toMatchObject({ status: "finished", saved: 60 });
+    expect(await ordersOf(alpha, id)).toBe(60);
+  });
+
+  it("can't be resumed by another admin, by a member, or from another company", async () => {
+    const id = await start(alpha, 2);
+    queued.length = 0;
+    await backdate(alpha, id);
+    const helper = await secondAdmin(alpha);
+    const member = await signUp("clerk");
+    await addMember(member.userId, alpha.orgId, "member");
+    const { token: memberToken } = await connect(member, alpha.orgId);
+    for (const token of [helper.token, memberToken, beta.token]) {
+      const result = await callTool("resume_import", { import_id: id }, token);
+      expect(result.isError).toBe(true);
+    }
+    expect(queued).toEqual([]);
+    expect(await ordersOf(alpha, id)).toBe(0);
   });
 });

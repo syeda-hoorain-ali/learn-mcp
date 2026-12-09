@@ -121,8 +121,8 @@ export function registerSalesTools(server: McpServer, db: SalesDatabase, { orgId
   server.registerTool(
     "compare_designs",
     {
-      title: "Compare the old and new designs",
-      description: `Run one question against both the original flat spreadsheet and the normalized tables, report where the answers differ, and list the spreadsheet's anomalies (for example one customer with two cities, and why). Use it when the user asks why the old spreadsheet was wrong or why the data was restructured.\n${choices(COMPARISONS)}`,
+      title: "Why the old sales spreadsheet was wrong",
+      description: `Use this, not a search, when the user asks why the old sales spreadsheet gave wrong answers, what was wrong with it, or why the sales data was restructured. The spreadsheet is in this server, not in a file or drive. Runs one question against both the original flat spreadsheet and the normalized tables, reports where the answers differ, and lists the spreadsheet's anomalies (for example one customer with two cities, and why). Use it when the user asks why the old spreadsheet was wrong or why the data was restructured.\n${choices(COMPARISONS)}`,
       inputSchema: z.strictObject({
         question: z.enum(COMPARISON_NAMES).describe("The question to ask both designs."),
       }),

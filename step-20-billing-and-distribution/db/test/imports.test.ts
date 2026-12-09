@@ -5,7 +5,7 @@ import { vector } from "@electric-sql/pglite-pgvector";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { inCompany, type Query } from "../../src/db";
 import { parseCsv, type CsvRow } from "../../src/imports/csv";
-import { createImport, failRows, importStatus, refuseImport, saveRows } from "../../src/imports/store";
+import { createImport, failRows, importStatus, markQueued, refuseImport, resumableRows, saveRows } from "../../src/imports/store";
 import { applyMigrations } from "../../scripts/lib/migrate";
 import { MIGRATIONS, runnerFor } from "./database";
 import { RIVAL } from "./tools";
@@ -35,7 +35,8 @@ const row = (n: number, changed: Partial<Record<number, string>> = {}): CsvRow =
 
 async function start(total: number) {
   const id = crypto.randomUUID();
-  await as("demo", (q) => createImport(q, "demo", "asha", id, total));
+  const rows = Array.from({ length: total }, (_, i) => row(i + 1));
+  await as("demo", (q) => createImport(q, "demo", "asha", id, rows));
   return id;
 }
 const save = (id: string, rows: CsvRow[]) => as("demo", (q) => saveRows(q, "demo", "asha", id, rows));
@@ -148,7 +149,7 @@ describe("saving a message's rows", () => {
     expect(await orders(id)).toEqual([]);
   });
 
-  it("lets the connector change nothing but an import's stop reason", async () => {
+  it("lets the connector change nothing but an import's stop reason and when it was queued", async () => {
     await expect(as("demo", (q) => q("UPDATE imports SET total_rows = 9"))).rejects.toThrow("permission denied");
     await expect(as("demo", (q) => q("DELETE FROM import_rows"))).rejects.toThrow("permission denied");
   });
@@ -159,7 +160,11 @@ describe("an import that never finished", () => {
   // connector role for that one statement.
   async function backdate(id: string, minutes: number) {
     await db.exec("RESET ROLE");
-    await db.query("UPDATE imports SET created_at = now() - make_interval(mins => $2::int) WHERE import_id = $1::uuid", [id, minutes]);
+    await db.query(
+      `UPDATE imports SET created_at = now() - make_interval(mins => $2::int), queued_at = now() - make_interval(mins => $2::int)
+       WHERE import_id = $1::uuid`,
+      [id, minutes],
+    );
     await db.exec("SET ROLE app_connector");
   }
 
@@ -176,6 +181,33 @@ describe("an import that never finished", () => {
     await save(id, [row(1)]);
     await backdate(id, 600);
     expect(await status(id)).toMatchObject({ status: "finished" });
+  });
+
+  const resumable = (id: string, user = "asha", org = "demo") =>
+    as(org, (q) => resumableRows(q, "demo", user, id));
+
+  it("can be resumed once stalled: only its unwritten rows go back on the queue", async () => {
+    const id = await start(3);
+    await save(id, [row(1)]);
+    // Not while its rows may still be on their way.
+    expect(await resumable(id)).toEqual({ outcome: "running" });
+    await backdate(id, 31);
+    expect(await resumable(id)).toEqual({ outcome: "resume", rows: [row(2), row(3)] });
+    // Queued again, it is running for another while.
+    await as("demo", (q) => markQueued(q, "demo", "asha", id));
+    expect(await status(id)).toMatchObject({ status: "running", not_written: 2 });
+    await save(id, [row(2), row(3)]);
+    expect(await status(id)).toMatchObject({ status: "finished", saved: 3 });
+    expect(await resumable(id)).toEqual({ outcome: "finished" });
+  });
+
+  it("can be resumed only by the person who started it, in their own company, and not once stopped", async () => {
+    const id = await start(2);
+    await backdate(id, 31);
+    expect(await resumable(id, "bilal")).toEqual({ outcome: "missing" });
+    expect(await resumable(id, "asha", "rival")).toEqual({ outcome: "missing" });
+    await as("demo", (q) => refuseImport(q, "demo", "asha", id, "Stopped."));
+    expect(await resumable(id)).toEqual({ outcome: "refused" });
   });
 });
 

@@ -150,16 +150,23 @@ function fit(values: number[]) {
 
 const money = (value: number) => Math.round(Math.max(0, value) * 100) / 100;
 
+/** Whole months from one month's start to another's. */
+const monthsBetween = (from: Date, to: Date) =>
+  (to.getUTCFullYear() - from.getUTCFullYear()) * 12 + to.getUTCMonth() - from.getUTCMonth();
+
 /**
  * The coming months if the recent trend holds: a straight line through the last
  * twelve finished months that have sales. The range is the line plus or minus
- * how far the real months strayed from it. Null when there is too little data.
+ * how far the real months strayed from it. The estimate always starts next
+ * month, however long ago the last sale was; this month, not finished yet, is
+ * given apart, with its sales so far. Null when there is too little data.
  */
 export async function salesForecast(query: Query, orgId: string, today: Date, ahead: number) {
+  const current = monthStart(today.getUTCFullYear(), today.getUTCMonth());
   // The newest finished month with sales. An order dated in the future is ignored.
   const [latest] = await query(
     `SELECT max(order_date)::text AS last FROM orders WHERE org_id = $1 AND order_date < $2::date`,
-    [orgId, day(monthStart(today.getUTCFullYear(), today.getUTCMonth()))],
+    [orgId, day(current)],
   );
   if (!latest?.last) return null;
   const lastDate = new Date(`${String(latest.last)}T00:00:00Z`);
@@ -187,11 +194,14 @@ export async function salesForecast(query: Query, orgId: string, today: Date, ah
 
   const revenue = fit(used.map((m) => m.revenue));
   const orders = fit(used.map((m) => m.orders));
+  // Where a month sits on the line: the last fitted month is used.length - 1.
+  const xOf = (month: Date) => used.length - 1 + monthsBetween(end, month);
   const forecast = Array.from({ length: ahead }, (_, i) => {
-    const x = used.length + i;
+    const month = shift(current, i + 1);
+    const x = xOf(month);
     const value = revenue.at(x);
     return {
-      month: monthKey(shift(end, i + 1)),
+      month: monthKey(month),
       revenue: money(value),
       low: money(value - revenue.spread),
       high: money(value + revenue.spread),
@@ -199,10 +209,25 @@ export async function salesForecast(query: Query, orgId: string, today: Date, ah
     };
   });
   const sum = (key: "revenue" | "low" | "high" | "orders") => forecast.reduce((s, m) => s + m[key], 0);
+
+  // This month: what is already sold, beside the line's estimate for the whole month.
+  const [soFar] = await query(
+    `SELECT count(DISTINCT o.order_id)::int AS orders, coalesce(sum(${LINE}), 0)::float8 AS revenue
+     FROM orders o JOIN order_items i USING (org_id, order_id)
+     WHERE o.org_id = $1 AND o.order_date >= $2::date AND o.order_date <= $3::date`,
+    [orgId, day(current), day(today)],
+  );
+  const thisMonth = {
+    month: monthKey(current),
+    revenue_so_far: money(Number(soFar?.revenue ?? 0)),
+    orders_so_far: Number(soFar?.orders ?? 0),
+    estimate: money(revenue.at(xOf(current))),
+  };
   return {
     too_little: false as const,
-    method: `A straight-line trend through the ${used.length} finished months from ${used[0]!.month} to ${used[used.length - 1]!.month}. The range is how far those months were from the line on average. It can't see seasons or one-off orders.`,
+    method: `A straight-line trend through the ${used.length} finished months from ${used[0]!.month} to ${used[used.length - 1]!.month}. The range is how far those months were from the line on average. It starts next month, ${forecast[0]!.month}. It can't see seasons or one-off orders.`,
     history: used,
+    this_month: thisMonth,
     forecast,
     total: { revenue: money(sum("revenue")), low: money(sum("low")), high: money(sum("high")), orders: sum("orders") },
   };

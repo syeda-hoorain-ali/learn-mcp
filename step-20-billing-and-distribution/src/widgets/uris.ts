@@ -8,4 +8,5 @@ export const WIDGETS = {
   forecast: "ui://stockroom/forecast.html",
   draft: "ui://stockroom/draft.html",
   importStatus: "ui://stockroom/import-status.html",
+  plan: "ui://stockroom/plan.html",
 } as const;

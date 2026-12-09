@@ -5,6 +5,10 @@ declare namespace Cloudflare {
     BETTER_AUTH_SECRET: string;
     /** Seals confirmations. At least 32 bytes. */
     REQUEST_STATE_SECRET: string;
+    /** Stripe, test mode only (sk_test_ or rk_test_). Read only in src/billing/stripe.ts. */
+    STRIPE_SECRET_KEY: string;
+    /** Signs the webhooks Stripe sends to /stripe/webhook (whsec_). */
+    STRIPE_WEBHOOK_SECRET: string;
     /** "test" selects the offline test embedder. Never set on the deployed Worker. */
     EMBEDDINGS?: string;
   }

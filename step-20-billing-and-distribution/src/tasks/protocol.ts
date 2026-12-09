@@ -17,7 +17,7 @@ interface ClientCapabilities {
 }
 
 /** What the app says it can do. It says so again with every request. */
-export function appSupports(ctx: ServerContext): { tasks: boolean; forms: boolean } {
+export function appSupports(ctx: ServerContext): { tasks: boolean; forms: boolean; urls: boolean } {
   const envelope = ctx.mcpReq.envelope as Record<string, unknown> | undefined;
   const capabilities = envelope?.[CLIENT_CAPABILITIES_META_KEY] as ClientCapabilities | undefined;
   const asks = capabilities?.elicitation;
@@ -25,6 +25,8 @@ export function appSupports(ctx: ServerContext): { tasks: boolean; forms: boolea
     tasks: Boolean(capabilities?.extensions?.[TASKS]),
     // A bare `elicitation: {}` means forms.
     forms: Boolean(asks && (asks.form || !asks.url)),
+    // URL mode must be named: it opens a page outside the chat (step 20, Stripe Checkout).
+    urls: Boolean(asks?.url),
   };
 }
 

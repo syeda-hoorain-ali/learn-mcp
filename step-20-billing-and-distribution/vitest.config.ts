@@ -27,6 +27,9 @@ export default defineConfig({
           EMBEDDINGS: "test",
           BETTER_AUTH_SECRET: "test-only-secret-not-used-anywhere-else-0000",
           REQUEST_STATE_SECRET: "test-only-confirmation-seal-not-used-elsewhere-0000",
+          // Not real Stripe values: no test may reach Stripe.
+          STRIPE_SECRET_KEY: "sk_test_not-a-real-key-tests-never-reach-stripe",
+          STRIPE_WEBHOOK_SECRET: "whsec_test_only_signing_secret_0000",
           TEST_MIGRATIONS: await readD1Migrations("./migrations"),
         },
       },

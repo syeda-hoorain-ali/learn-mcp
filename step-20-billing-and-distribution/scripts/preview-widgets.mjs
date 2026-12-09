@@ -8,7 +8,8 @@ import { fileURLToPath } from "node:url";
 import { build } from "vite";
 
 const path = (relative) => fileURLToPath(new URL(relative, import.meta.url));
-const out = path("../widgets/dist/preview");
+// Outside widgets/dist, which every build (and npm test) empties first.
+const out = path("../node_modules/.cache/widget-preview");
 
 await build({
   configFile: false,
@@ -16,7 +17,7 @@ await build({
   logLevel: "warn",
   build: { outDir: out, emptyOutDir: true, modulePreload: false, chunkSizeWarningLimit: 1000 },
 });
-for (const name of ["orders", "sales-chart", "order-form", "report-status", "dashboard", "forecast", "draft", "import-status"]) {
+for (const name of ["orders", "sales-chart", "order-form", "report-status", "dashboard", "forecast", "draft", "import-status", "plan"]) {
   cpSync(path(`../widgets/dist/${name}.html`), `${out}/widgets/${name}.html`);
 }
 

@@ -1,6 +1,7 @@
 // The queue's consumer. It runs later, with no request and no token, so it
 // checks everything again before it writes.
 import { announcing } from "../events/publish";
+import { planAllows } from "../state/company-usage";
 import { resolveTenant } from "../tenant";
 import { tenantKey } from "../tenancy/names";
 import { databaseFor, directory } from "../tenancy/router";
@@ -13,6 +14,8 @@ export const NO_LONGER_MEMBER =
   "Stopped: the user who started this import is no longer a member of the company.";
 export const NO_LONGER_ADMIN =
   "Stopped: the user who started this import is no longer a company admin, and only an admin may import.";
+export const OVER_PLAN =
+  "Stopped: the company's plan changed and this month's imported rows are now over its limit, so the remaining rows were not saved.";
 export const GAVE_UP = "not saved: its batch still failed after every retry; import this row again";
 
 /** Rows of a new message. */
@@ -20,9 +23,11 @@ async function importRows(env: Env, message: ImportMessage) {
   const { orgId, userId, importId, rows } = message;
   // Read now, not when the import began: the user may since have been removed or demoted.
   const tenant = await resolveTenant(env, { sub: userId, org_id: orgId });
-  if (!tenant || tenant.role !== "admin") {
+  // And the plan, now: a cancelled subscription stops batches still queued.
+  const withinPlan = tenant?.role === "admin" && (await planAllows(env, orgId, "importRows"));
+  if (!tenant || tenant.role !== "admin" || !withinPlan) {
     const database = databaseFor(env, { orgId, ...(await directory.placementOf(env, orgId)) });
-    const reason = tenant ? NO_LONGER_ADMIN : NO_LONGER_MEMBER;
+    const reason = !tenant ? NO_LONGER_MEMBER : tenant.role !== "admin" ? NO_LONGER_ADMIN : OVER_PLAN;
     await database((query) => refuseImport(query, orgId, userId, importId, reason));
     return "refused";
   }

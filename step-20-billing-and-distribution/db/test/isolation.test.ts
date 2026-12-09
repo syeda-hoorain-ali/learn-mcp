@@ -14,7 +14,7 @@ import { customRange, salesDashboard, salesForecast } from "../../src/sales/dash
 import { answerQuestion, QUESTION_NAMES } from "../../src/sales/questions";
 import { describeSchema } from "../../src/sales/schema";
 import { saveDocument, searchPolicies } from "../../src/search/policies";
-import { findProducts } from "../../src/search/products";
+import { findProducts, listProducts } from "../../src/search/products";
 import { applyMigrations } from "../../scripts/lib/migrate";
 import { MIGRATIONS, runnerFor } from "./database";
 import { RIVAL, toolsFor } from "./tools";
@@ -48,6 +48,9 @@ const TABLES = [
   "public.import_rows",
   "public.reports",
   "public.events",
+  "public.company_plans",
+  "public.billing_checkouts",
+  "public.stripe_events",
 ];
 
 // Every stored vector in these tests, so a search finds whatever it may see.
@@ -76,6 +79,11 @@ beforeAll(async () => {
       INSERT INTO public.tenants VALUES ('${org}', 'enterprise', 'HYPERDRIVE_ENTERPRISE');
       INSERT INTO public.company_settings VALUES ('${org}', 'PKR', 7, 1, 'tester');
       INSERT INTO public.company_playbooks (org_id, updated_by) VALUES ('${org}', 'tester');
+      INSERT INTO public.company_plans (org_id, plan, status, stripe_subscription, changed_at)
+        VALUES ('${org}', 'pro', 'active', 'sub_${org}', now());
+      INSERT INTO public.billing_checkouts (session_id, org_id, plan, requested_by)
+        VALUES ('cs_test_${org}', '${org}', 'pro', 'tester');
+      INSERT INTO public.stripe_events (event_id, org_id, type) VALUES ('evt_${org}', '${org}', 'test');
       INSERT INTO public.policy_documents VALUES ('${org}', 'returns', 'Returns', 'returns.md', 'tester');
       INSERT INTO public.policy_passages VALUES
         ('${org}', 'returns', 3, '${org === "demo" ? "Sunrise rule" : "Rival Secret rule"}',
@@ -204,6 +212,8 @@ async function dataMatrix({ plant = noPlant, outsideForTenant = false }: Options
       ["show_sales_dashboard", { from: "2000-01-01", to: "2099-12-31" }, true],
       ["search_sales_policy", { question: "rule" }, false],
       ["find_products", { query: "description" }, false],
+      // The rival's catalog, listed by name: only its own product.
+      ["find_products", { limit: 50 }, true],
     ];
     for (const [name, args, own] of reads) {
       const answer = await text(name, args);
@@ -249,6 +259,7 @@ function operations(orgId: string): [string, (q: Query) => Promise<unknown>][] {
     ["describe_schema", (q) => describeSchema(q, orgId)],
     ["search_sales_policy", (q) => searchPolicies(q, orgId, NEAR, EVERYTHING)],
     ["find_products", (q) => findProducts(q, orgId, NEAR, EVERYTHING)],
+    ["find_products listing", (q) => listProducts(q, orgId, 50)],
     ["add_policy_document", async (q) => {
       await saveDocument(q, orgId, "tester", { id: "returns", title: "Returns", file: "returns.md" }, [{ line: 1, content: "New rule" }], [NEAR], "test-words-v1");
       return q("SELECT org_id, document_id, line, content FROM policy_passages WHERE org_id = $1 ORDER BY 1, 2, 3", [orgId]);

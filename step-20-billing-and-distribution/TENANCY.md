@@ -70,6 +70,7 @@ This server has tools, three screens served as `ui://` resources (step 9) and tw
 | The queue consumer (new in step 12) | Orders and each row's result | Trusts nothing in a message: it reads the user's membership and role again, opens the company's database, and writes only if that import exists there and was started by that user |
 | The dead-letter consumer (new in step 12) | Failed results for rows given up on | Same check that the import belongs to that company and user. It makes no orders |
 | `get_import_status` (new in step 12) | One of the user's own imports | Filtered by the verified company and user. Another's import looks the same as a missing one |
+| `resume_import` (new in step 16) | A stalled import's kept rows | Only the admin who started the import, in the verified company. The resumed messages carry that person, re-checked when they run |
 | `start_sales_report` (new in step 13) | A report row, then a Workflow run | Any member. The row is made in the company's transaction. The run's parameters carry the tenant envelope from the verified sign-in |
 | The report Workflow (new in step 13) | The year's orders, then the report | Trusts the envelope only after checking it: the report must exist in that company, started by that user, for that year. Every step goes through the tenant router. The starter's membership is read again before saving and publishing, and the approver's admin role before publishing |
 | `get_report_status` (new in step 13) | Reports | Admins see their company's, members their own. A run is looked up on Cloudflare only after its id is found in the company's rows |
@@ -90,6 +91,11 @@ This server has tools, three screens served as `ui://` resources (step 9) and tw
 | Publishing (new in step 15) | Unpublished events and the member list | Runs for no user: it reads one company's outbox and asks only that company's current members for subscriptions |
 | Delivery (new in step 15) | One event to one address | Acts for the subscriber: their membership is read again, the subscription must be in their own object, and the event in their company's database |
 | `monthly_sales_target` (new in step 15) | A company setting | Admin only, like the other settings |
+| The plan check on every tool call (new in step 20) | A count of the company's calls, searches, report years and imported rows this month, and a copy of its plan | Kept in the Durable Object `org:<orgId>:usage`, named from the verified company alone (`tenantObjectName.forCompany`). Every member's calls count there, and the object handles one call at a time, so twenty calls at once can't pass a limit. Another company's calls never touch it |
+| `get_my_plan` (new in step 20) | The company's plan and this month's use | Read from that object. Any member may look. The screen holds no data of its own |
+| `upgrade_plan`, `manage_subscription` (new in step 20) | A Stripe Checkout session or customer portal session, and a row recording which company asked for it | Admin only. The Stripe customer is read from the company's own plan row, in its transaction, never from input. Not offered at all to a ChatGPT listing |
+| `/stripe/webhook` (new in step 20) | `company_plans`, `billing_checkouts`, `stripe_events` | Runs for no user and trusts only a signature it has checked. The company is found by a narrow lookup (two functions that return only the company, for a session or subscription id that this server recorded), never from the event's metadata. Then the company is set by the same transaction helper as everywhere else. A repeat or an older event changes nothing |
+| The queue consumer and the report Workflow, plan check (new in step 20) | The company's plan, from its usage object | Before writing, they ask whether this month's use is still within the plan now. A cancelled subscription drops the company to Free, so work queued under the old plan stops with a clear reason |
 
 ## Company text in a skill
 
@@ -98,7 +104,7 @@ A skill steers the model, and part of the playbook skill is typed by a company a
 ## Known limits
 
 - **Invitations:** the server sends no email. Only a signed-in user whose **verified** email matches can accept. Password sign-up doesn't verify email, so for test accounts the server's owner marks it verified with a script.
-- **Settings cache:** KV can serve an old value for about a minute in other locations. Settings never decide who has access.
+- **Settings cache:** an update writes the new values into the company's KV key, and a copy lasts at most 60 seconds. KV can still serve an old value for about a minute in other locations. Settings never decide who has access.
 - **Removal:** access is checked on every request, so it ends at once, although the old token has not yet expired.
 
 ## Test results

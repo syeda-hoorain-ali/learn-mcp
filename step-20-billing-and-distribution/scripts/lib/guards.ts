@@ -7,7 +7,23 @@ const NOT_SYSTEM = String.raw`n.nspname <> 'information_schema' AND n.nspname !~
 
 const POLICY = String.raw`^\(org_id = current_setting\('app\.tenant_id'::text, true\)\)$`;
 
+// Step 20's one narrow way in for Stripe's webhook, which arrives with no company
+// set: two functions that return only the company for a Checkout session or a
+// subscription id. They are the only allowed exceptions to the rules below, and
+// only while they run as billing_lookup, a role that can't sign in or skip
+// row-level security, and that reads those tables through its own two policies.
+const LOOKUP_ROLE = "billing_lookup";
+const LOOKUP_POLICIES = ["billing_checkouts.lookup_by_session", "company_plans.lookup_by_subscription"];
+const LOOKUP_FUNCTIONS = ["billing_company_for_session", "billing_company_for_subscription"];
+const list = (names: string[]) => names.map((name) => `'${name}'`).join(", ");
+
 const RULES: [broken: string, sql: string][] = [
+  [
+    "the billing lookup role can sign in, skip row-level security or belongs to another role",
+    `SELECT rolname AS name FROM pg_roles WHERE rolname = '${LOOKUP_ROLE}'
+       AND (rolcanlogin OR rolbypassrls OR rolsuper
+            OR EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member = pg_roles.oid))`,
+  ],
   [
     "the connector role is missing, or can skip row-level security",
     `SELECT 'app_connector' AS name WHERE NOT EXISTS (
@@ -31,9 +47,12 @@ const RULES: [broken: string, sql: string][] = [
   [
     "a policy doesn't compare org_id with the company setting, or isn't for all roles",
     `SELECT schemaname || '.' || tablename || '.' || policyname AS name FROM pg_policies
-     WHERE roles::text <> '{public}'
+     WHERE (roles::text <> '{public}'
         OR coalesce(qual, '') !~ '${POLICY.replaceAll("'", "''")}'
-        OR coalesce(with_check, '') !~ '${POLICY.replaceAll("'", "''")}'`,
+        OR coalesce(with_check, '') !~ '${POLICY.replaceAll("'", "''")}')
+       -- The lookup role's own read-only policies, and only those.
+       AND NOT (schemaname = 'public' AND tablename || '.' || policyname IN (${list(LOOKUP_POLICIES)})
+                AND roles::text = '{${LOOKUP_ROLE}}' AND cmd = 'SELECT')`,
   ],
   [
     "the owner, everyone or the connector role may TRUNCATE",
@@ -51,7 +70,10 @@ const RULES: [broken: string, sql: string][] = [
      JOIN pg_namespace n ON n.oid = p.pronamespace
      WHERE p.prosecdef AND ${NOT_SYSTEM}
        AND has_schema_privilege('app_connector', n.oid, 'USAGE')
-       AND has_function_privilege('app_connector', p.oid, 'EXECUTE')`,
+       AND has_function_privilege('app_connector', p.oid, 'EXECUTE')
+       -- The two lookups, only while billing_lookup owns them.
+       AND NOT (n.nspname = 'public' AND p.proname IN (${list(LOOKUP_FUNCTIONS)})
+                AND pg_get_userbyid(p.proowner) = '${LOOKUP_ROLE}')`,
   ],
   [
     "the connector role can read a materialized view, or a view that isn't security_invoker",

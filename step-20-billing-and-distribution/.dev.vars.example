@@ -37,3 +37,10 @@ EVAL_PASSWORD=replace-with-that-users-password
 # (npm run check:tenants), run against the deployed server.
 EVAL_EMAIL_2=replace-with-a-second-user-email
 EVAL_PASSWORD_2=replace-with-that-users-password
+
+# Stripe, test mode only (step 20). A secret key (sk_test_) or a restricted one
+# (rk_test_) from https://dashboard.stripe.com/test/apikeys. A live key is refused.
+# Set the deployed one with: npx wrangler secret put STRIPE_SECRET_KEY --env production
+STRIPE_SECRET_KEY=sk_test_replace-with-your-test-key
+# Written by `npm run stripe:setup` when it creates the webhook endpoint.
+STRIPE_WEBHOOK_SECRET=whsec_replace-with-the-endpoint-secret

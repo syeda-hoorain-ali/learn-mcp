@@ -9,6 +9,7 @@ import forecast from "../../widgets/dist/forecast.html";
 import importStatus from "../../widgets/dist/import-status.html";
 import orderForm from "../../widgets/dist/order-form.html";
 import orders from "../../widgets/dist/orders.html";
+import plan from "../../widgets/dist/plan.html";
 import reportStatus from "../../widgets/dist/report-status.html";
 import salesChart from "../../widgets/dist/sales-chart.html";
 import { WIDGETS } from "./uris";
@@ -22,6 +23,7 @@ const SCREENS = [
   { name: "Sales forecast", uri: WIDGETS.forecast, html: forecast },
   { name: "Draft order", uri: WIDGETS.draft, html: draft },
   { name: "Import status", uri: WIDGETS.importStatus, html: importStatus },
+  { name: "Plan and usage", uri: WIDGETS.plan, html: plan },
 ];
 
 // No csp domains are listed, so the host lets a screen load nothing from outside.

@@ -13,6 +13,7 @@ import {
   salesSummary,
 } from "../sales/orders";
 import { readLargeSale } from "../company/settings";
+import { confirmationFields, type Confirm } from "../security/confirm";
 import type { Tenant } from "../tenant";
 import { WIDGETS } from "../widgets/uris";
 import { databaseError, onScreen, toolError } from "./results";
@@ -32,6 +33,8 @@ export function registerOrderTools(
   server: McpServer,
   db: SalesDatabase,
   { orgId, userId }: Tenant,
+  /** Asks the user before an order is saved. */
+  confirm: Confirm,
   /** The database, for a change that raises events. */
   saving: SalesDatabase = db,
 ): void {
@@ -197,71 +200,109 @@ export function registerOrderTools(
     },
   );
 
+  // What both ways of saving an order take: the customer, the lines and a key.
+  const orderInput = {
+    customer: z.string().trim().min(1).max(200).describe("The customer's full name or email."),
+    items: z
+      .array(
+        z.strictObject({
+          product: z.string().trim().min(1).max(200).describe("The product's full name."),
+          quantity: z.number().int().min(1).max(10_000),
+        }),
+      )
+      .min(1)
+      .max(20)
+      .describe("Each product once, with its quantity."),
+    idempotency_key: z
+      .string()
+      .min(8)
+      .max(64)
+      .regex(/^[A-Za-z0-9_-]+$/)
+      .describe("Required. A new random value for each new order, such as a UUID. Send the same one to retry."),
+  };
+  const savedOrder = z.object({
+    order_ref: z.string(),
+    order_date: z.string(),
+    customer: z.string(),
+    items: z.array(z.object({ product: z.string(), quantity: z.number(), unit_price: z.number() })),
+    total: z.number(),
+  });
+  const writes = {
+    readOnlyHint: false,
+    destructiveHint: false,
+    // Safe to retry with the same idempotency_key.
+    idempotentHint: true,
+    openWorldHint: false,
+  };
+
+  async function save(input: { customer: string; items: { product: string; quantity: number }[] }, key: string) {
+    try {
+      const result = await saving((query) => createOrder(query, orgId, userId, input, null, key));
+      if ("problem" in result) return toolError(`Nothing was saved. ${result.problem}`);
+      const { order } = result;
+      return {
+        content: [
+          {
+            type: "text" as const,
+            text: `Saved order ${order.order_ref} for ${order.customer} on ${order.order_date}.\n${asTable(order.items.map((i) => ({ ...i })))}\nTotal: ${order.total}`,
+          },
+        ],
+        structuredContent: { ...order },
+      };
+    } catch (error) {
+      // The order may have been saved before the answer was lost.
+      databaseError("record the order", error, { orgId });
+      return toolError(
+        "The database failed while recording the order. You can try again with the same idempotency_key: it can't record the order twice.",
+      );
+    }
+  }
+
+  // The model's way: the server asks the user first, so an order is never saved
+  // because the model assumed a yes.
   server.registerTool(
     "create_order",
     {
       title: "Record a new order",
       description:
-        "Record a new sales order for one of the user's company's customers, dated today (UTC). It saves real data and can't be undone from here, so first confirm the customer, products and quantities with the user. The server sets the price from the catalog and the order number. Always send the required idempotency_key: a new random value (for example a UUID) for each new order, and the same value again if you must retry after an error or a lost answer. A retry with the same key and order returns the order already saved instead of recording another.",
-      inputSchema: z.strictObject({
-        customer: z.string().trim().min(1).max(200).describe("The customer's full name or email."),
-        items: z
-          .array(
-            z.strictObject({
-              product: z.string().trim().min(1).max(200).describe("The product's full name."),
-              quantity: z.number().int().min(1).max(10_000),
-            }),
-          )
-          .min(1)
-          .max(20)
-          .describe("Each product once, with its quantity."),
-        idempotency_key: z
-          .string()
-          .min(8)
-          .max(64)
-          .regex(/^[A-Za-z0-9_-]+$/)
-          .describe("Required. A new random value for each new order, such as a UUID. Send the same one to retry."),
-      }),
-      outputSchema: z.object({
-        order_ref: z.string(),
-        order_date: z.string(),
-        customer: z.string(),
-        items: z.array(
-          z.object({ product: z.string(), quantity: z.number(), unit_price: z.number() }),
-        ),
-        total: z.number(),
-      }),
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: false,
-        // Safe to retry with the same idempotency_key.
-        idempotentHint: true,
-        openWorldHint: false,
-      },
+        "Record a new sales order for one of the user's company's customers, dated today (UTC). It saves real data, so the user confirms the customer, products and quantities before it is saved. The server sets the price from the catalog and the order number. Always send the required idempotency_key: a new random value (for example a UUID) for each new order, and the same value again if you must retry after an error or a lost answer. A retry with the same key and order returns the order already saved instead of recording another.",
+      inputSchema: z.strictObject({ ...orderInput, ...confirmationFields }),
+      outputSchema: savedOrder,
+      annotations: writes,
     },
-    async ({ idempotency_key, ...input }) => {
-      try {
-        const result = await saving((query) =>
-          createOrder(query, orgId, userId, input, null, idempotency_key),
-        );
-        if ("problem" in result) return toolError(`Nothing was saved. ${result.problem}`);
-        const { order } = result;
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Saved order ${order.order_ref} for ${order.customer} on ${order.order_date}.\n${asTable(order.items.map((i) => ({ ...i })))}\nTotal: ${order.total}`,
-            },
-          ],
-          structuredContent: { ...order },
-        };
-      } catch (error) {
-        // The order may have been saved before the answer was lost.
-        databaseError("record the order", error, { orgId });
-        return toolError(
-          "The database failed while recording the order. You can try again with the same idempotency_key: it can't record the order twice.",
-        );
-      }
+    async ({ idempotency_key, confirmation_token, typed_confirmation, ...input }, ctx) => {
+      const lines = input.items.map((i) => `${i.quantity} x ${i.product}`).join(", ");
+      const gate = await confirm(
+        ctx,
+        {
+          tool: "create_order",
+          // The order itself, not the key: a retry with a new key is still the same order.
+          args: input,
+          summary: `This records a new order for ${input.customer}: ${lines}, priced from the catalog and dated today.`,
+          word: "order",
+        },
+        { confirmation_token, typed_confirmation },
+      );
+      if (!gate.go) return gate.result;
+      return save(input, idempotency_key);
     },
+  );
+
+  // The order form's way. The person has already checked the order on the form's
+  // review screen and pressed Save, so it isn't asked twice. Only the form can
+  // call it: the app hides it from the model.
+  registerAppTool(
+    server,
+    "save_order_form",
+    {
+      title: "Save the order form",
+      _meta: { ui: { resourceUri: WIDGETS.orderForm, visibility: ["app"] } },
+      description:
+        "Used only by the order form screen, after the user reviewed the order and pressed Save. Models use create_order instead.",
+      inputSchema: z.strictObject(orderInput),
+      outputSchema: savedOrder,
+      annotations: writes,
+    },
+    async ({ idempotency_key, ...input }) => save(input, idempotency_key),
   );
 }

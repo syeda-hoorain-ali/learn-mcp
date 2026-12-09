@@ -36,3 +36,10 @@ export function tenantEnvelope(
 ): TenantEnvelope {
   return { orgId: ctx.orgId, userId: ctx.userId, requestId };
 }
+
+/**
+ * The Durable Object that holds company-wide state, from the company alone
+ * (step 20: the plan and this month's use, org:<orgId>:usage). Kept on
+ * tenantObjectName, so every getByName still names the tenant helper.
+ */
+tenantObjectName.forCompany = (ctx: Pick<Tenant, "orgId">): string => tenantKey(ctx, "usage");

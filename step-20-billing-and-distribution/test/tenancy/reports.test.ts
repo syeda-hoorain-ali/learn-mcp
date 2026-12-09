@@ -3,7 +3,10 @@
 import { introspectWorkflow } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { APPROVER_NOT_ADMIN, NOT_APPROVED, STARTER_GONE } from "../../src/reports/workflow";
+import { APPROVER_NOT_ADMIN, NOT_APPROVED, OVER_PLAN, STARTER_GONE } from "../../src/reports/workflow";
+import type { PlanId } from "../../src/billing/plans";
+import { CompanyUsage } from "../../src/state/company-usage";
+import { tenantObjectName } from "../../src/tenancy/names";
 import { callTool } from "../client";
 import { addMember, connect, signUp, type User } from "../oauth";
 import { asOwner, createWorld, secretsOf, type Company } from "./world";
@@ -185,6 +188,22 @@ describe("authority at run time", { timeout: 60_000 }, () => {
     await remove(clerk.user.userId, alpha);
     await approve(id, alpha.token);
     expect(await until(id, alpha.token, "refused")).toMatchObject({ reason: STARTER_GONE });
+  });
+
+  it("does not build a queued report once the subscription is cancelled", async () => {
+    // Earlier this month the company used more report years than Free allows.
+    const usage = env.COMPANY_USAGE.getByName(tenantObjectName.forCompany(alpha));
+    expect((await usage.reserve({ reportYears: 5 })).allowed).toBe(true);
+    // The call is counted on Team; by the time the run starts, Stripe has ended
+    // the subscription, so the company is on Free and over its limit.
+    const plan = vi.spyOn(CompanyUsage.prototype as unknown as { plan: () => PlanId }, "plan");
+    plan.mockReturnValueOnce("team").mockReturnValue("free");
+    try {
+      const id = await start(alpha.token);
+      expect(await until(id, alpha.token, "refused")).toMatchObject({ reason: OVER_PLAN });
+    } finally {
+      plan.mockReturnValue("team");
+    }
   });
 });
 

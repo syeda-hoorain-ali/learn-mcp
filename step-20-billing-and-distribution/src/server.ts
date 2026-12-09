@@ -15,11 +15,16 @@ import { reportService } from "./reports/service";
 import { registerSkills } from "./skills";
 import { registerTasks } from "./tasks/register";
 import { limitWrites } from "./state/limit-writes";
+import { meterTools } from "./billing/meter";
+import { offersUpgrades, type Client } from "./billing/listing";
 import { tenantObjectName } from "./tenancy/names";
 import { databaseFor } from "./tenancy/router";
 import { registerDraftTools } from "./tools/drafts";
 import { registerEventTools } from "./tools/events";
 import { registerCompanyTools } from "./tools/company";
+import { registerBillingTools } from "./tools/billing";
+import { billingDatabase, readPlan, recordCheckout } from "./billing/store";
+import { createCheckout, createPortal } from "./billing/stripe";
 import { registerDashboardTools } from "./tools/dashboard";
 import { registerImportTools } from "./tools/imports";
 import { registerListCompanyMembers } from "./tools/list-company-members";
@@ -40,7 +45,7 @@ export function tenantFrom(authInfo: AuthInfo | undefined): Tenant {
 
 // The factory: a fresh server for each request, built for one user in one
 // company. Nothing is kept between calls.
-export function createServer(tenant: Tenant): McpServer {
+export function createServer(tenant: Tenant, client: Client = { id: "" }): McpServer {
   // The seal for confirmations. Made when first needed, so a missing secret stops
   // only the tools that ask for a confirmation.
   let sealed: RequestStateCodec<Pending> | undefined;
@@ -66,12 +71,24 @@ export function createServer(tenant: Tenant): McpServer {
   auditTools(server, tenant);
   // Then, so every tool below is counted: writes, reads and searches.
   limitWrites(server, { allowWrite: () => state.allowWrite(), allowRead: (kind) => state.allowRead(kind) });
+  // Then the company's plan, after the per-minute limit, so a call that limit
+  // refuses never uses up the month. Counted per company, in one object for it.
+  const usage = env.COMPANY_USAGE.getByName(tenantObjectName.forCompany(tenant));
+  meterTools(server, {
+    reserve: (amounts) => usage.reserve(amounts),
+    release: (amounts, month) => usage.release(amounts, month),
+    confirm,
+    upgradeHint: () =>
+      offersUpgrades(client)
+        ? `A company admin can upgrade now with upgrade_plan, which gives a link to Stripe's payment page (plans: ${env.BASE_URL}/plans).`
+        : null,
+  });
   // Last, so every result tells the model its values are data.
   markUntrusted(server);
   registerSalesTools(server, database, tenant);
   // For changes that raise events: they are queued for publishing around it.
   const saving: SalesDatabase = (run) => announcing(env, tenant, () => database(run));
-  registerOrderTools(server, database, tenant, saving);
+  registerOrderTools(server, database, tenant, confirm, saving);
   // The dashboard and forecast: the screens a manager asks for in plain words.
   registerDashboardTools(server, database, tenant);
   registerSearchTools(server, database, embedderFrom(env), tenant, confirm);
@@ -116,6 +133,17 @@ export function createServer(tenant: Tenant): McpServer {
   registerWidgets(server);
   // Sign-in data lives in D1.
   registerListCompanyMembers(server, env.AUTH_DB, tenant);
+  // The company's plan: payment on Stripe's page, the plan from its webhook.
+  registerBillingTools(server, tenant, {
+    billing: billingDatabase(env, tenant),
+    readPlan,
+    recordCheckout: (query, sessionId, plan) => recordCheckout(query, tenant, sessionId, plan),
+    createCheckout: (plan) => createCheckout(plan, env.BASE_URL),
+    createPortal: (customer, switchPlan) => createPortal(customer, env.BASE_URL, switchPlan),
+    usage: () => usage.usage(),
+    offersUpgrades: offersUpgrades(client),
+    plansUrl: `${env.BASE_URL}/plans`,
+  });
 
   return server;
 }

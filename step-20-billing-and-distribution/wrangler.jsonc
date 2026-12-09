@@ -30,14 +30,23 @@
     "traces": { "enabled": true, "head_sampling_rate": 1 }
   },
   // Durable Object classes use SQLite storage, which the free plan includes.
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserState"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["UserState"] },
+    // Step 20: one object per company, for its plan and this month's use.
+    { "tag": "v2", "new_sqlite_classes": ["CompanyUsage"] }
+  ],
 
   // ---- Local development and tests -------------------------------------------
   "vars": {
     "BASE_URL": "http://localhost:8787",
     "CIMD_ALLOWED_HOSTS": "claude.ai,chatgpt.com"
   },
-  "durable_objects": { "bindings": [{ "name": "USER_STATE", "class_name": "UserState" }] },
+  "durable_objects": {
+        "bindings": [
+          { "name": "USER_STATE", "class_name": "UserState" },
+          { "name": "COMPANY_USAGE", "class_name": "CompanyUsage" }
+        ]
+      },
   "queues": {
     "producers": [
       { "binding": "ORDER_IMPORTS", "queue": "learn-mcp-step-20-dev-order-imports" },
@@ -73,7 +82,12 @@
         "BASE_URL": "https://learn-mcp-step-20.syeda-hoorain-ali.workers.dev",
         "CIMD_ALLOWED_HOSTS": "claude.ai,chatgpt.com"
       },
-      "durable_objects": { "bindings": [{ "name": "USER_STATE", "class_name": "UserState" }] },
+      "durable_objects": {
+        "bindings": [
+          { "name": "USER_STATE", "class_name": "UserState" },
+          { "name": "COMPANY_USAGE", "class_name": "CompanyUsage" }
+        ]
+      },
       "queues": {
         "producers": [
           { "binding": "ORDER_IMPORTS", "queue": "learn-mcp-step-20-order-imports" },

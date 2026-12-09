@@ -1,5 +1,6 @@
 import { requireMcpAuth } from "@better-auth/mcp";
 import { iconResponse } from "./brand";
+import { handleStripeWebhook } from "./billing/webhook";
 import { oauthProviderAuthServerMetadata } from "@better-auth/oauth-provider";
 import type { AuthInfo } from "@modelcontextprotocol/server";
 import { createMcpHandler } from "agents/mcp/server";
@@ -15,10 +16,14 @@ export { GenerateSalesReport } from "./reports/workflow";
 
 // Durable Object classes must be exported from the Worker's entry point.
 export { UserState } from "./state/user-state";
+export { CompanyUsage } from "./state/company-usage";
 
 // Created once, when the Worker starts. It holds only the factory. The caller's
 // identity arrives with each request, in authInfo.
-const mcpHandler = createMcpHandler(({ authInfo }) => createServer(tenantFrom(authInfo)));
+const mcpHandler = createMcpHandler(({ authInfo }) =>
+  // The app is named by its OAuth client: step 20 offers no upgrades in ChatGPT.
+  createServer(tenantFrom(authInfo), { id: authInfo?.clientId ?? "" }),
+);
 
 function handleMcp(request: Request, env: Env): Promise<Response> {
   // requireMcpAuth checks the token's signature, issuer, audience and expiry.
@@ -74,6 +79,10 @@ export default {
       if (request.method === "OPTIONS") return mcpHandler(request, env, ctx);
       return handleMcp(request, env);
     }
+
+    // Stripe tells the server about payments here. It carries no user token:
+    // its signature is checked instead.
+    if (pathname === "/stripe/webhook") return handleStripeWebhook(request, env);
 
     // Discovery: how a client finds out where and how to sign in.
     if (pathname === "/.well-known/oauth-authorization-server/api/auth") {

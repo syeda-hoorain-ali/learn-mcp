@@ -11,12 +11,15 @@ const LINKS = {
   list_orders: WIDGETS.orders,
   get_sales_summary: WIDGETS.salesChart,
   open_order_form: WIDGETS.orderForm,
+  // The form's own save, hidden from the model.
+  save_order_form: WIDGETS.orderForm,
   generate_sales_report: WIDGETS.reportStatus,
   start_sales_report: WIDGETS.reportStatus,
   show_sales_dashboard: WIDGETS.dashboard,
   get_sales_forecast: WIDGETS.forecast,
   view_draft: WIDGETS.draft,
   get_import_status: WIDGETS.importStatus,
+  get_my_plan: WIDGETS.plan,
 };
 
 describe("the screens", () => {

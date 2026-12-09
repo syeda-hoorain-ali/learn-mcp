@@ -1,6 +1,7 @@
 // The three pages a person sees while connecting: sign in, choose a company and
 // consent. Each one calls Better Auth's JSON endpoints. The query string was
 // signed by our server, and sending it back lets the OAuth flow continue.
+import { METER_NAMES, METERS, PLANS } from "../billing/plans";
 import { BRAND, ICONS, STYLES } from "./theme";
 
 // Shared browser code. It is plain JavaScript, sent inside the page.
@@ -102,6 +103,94 @@ $("accept").addEventListener("click", () => run($("accept"), async () => {
 }));`,
   },
 
+  // Where Stripe Checkout sends people back. The plan changes when Stripe's
+  // webhook arrives, never because someone opened this page.
+  "/billing/done": {
+    title: "Payment received | Stockroom",
+    body: card(
+      `<h1>Thank you</h1><p class="lead">Stripe has your payment. Your company's new plan starts as soon as Stripe confirms it, usually within a minute.</p>`,
+      `<p>Go back to your chat and ask "What plan are we on?" to check.</p>`,
+      "Stockroom runs Stripe in test mode in this bootcamp: no real money moves.",
+    ),
+    script: "",
+  },
+  "/billing/cancelled": {
+    title: "No change made | Stockroom",
+    body: card(
+      `<h1>Nothing was charged</h1><p class="lead">You left Checkout before paying, so your plan hasn't changed.</p>`,
+      `<p>Go back to your chat to carry on. You can upgrade any time.</p>`,
+      "",
+    ),
+    script: "",
+  },
+  "/billing/returned": {
+    title: "Back to your chat | Stockroom",
+    body: card(
+      `<h1>All set</h1><p class="lead">Any change you made, such as a new plan or a cancellation, takes effect as soon as Stripe confirms it. A cancelled plan stays until the end of the month you paid for.</p>`,
+      `<p>Go back to your chat and ask "What plan are we on?" to check.</p>`,
+      "Stockroom runs Stripe in test mode in this bootcamp: no real money moves.",
+    ),
+    script: "",
+  },
+  "/plans": {
+    title: "Plans | Stockroom",
+    body: card(
+      `<h1>Stockroom plans</h1><p class="lead">Every limit is per company, per calendar month (UTC).</p>`,
+      `<table class="plans"><thead><tr><th></th>${Object.values(PLANS)
+        .map((plan) => `<th>${plan.name}<br><small>${plan.price ? `$${plan.price} a month` : "Free"}</small></th>`)
+        .join("")}</tr></thead><tbody>${METERS.map(
+        (meter) =>
+          `<tr><th>${METER_NAMES[meter]}</th>${Object.values(PLANS)
+            .map((plan) => `<td>${plan.limits[meter].toLocaleString("en-US")}</td>`)
+            .join("")}</tr>`,
+      ).join("")}</tbody></table>
+    <p>A company admin can upgrade from the chat: ask Stockroom to "upgrade our plan".</p>`,
+      "Payment happens on Stripe's own page. Stockroom never sees card details.",
+    ),
+    script: "",
+  },
+  // Both directories ask for these addresses. Drafts for a bootcamp project:
+  // a real company has its own lawyer review them before listing.
+  "/privacy": {
+    title: "Privacy policy | Stockroom",
+    body: card(
+      `<h1>Privacy policy</h1><p class="lead">Draft, December 2026. Stockroom is a fictional company in the CCDV-F bootcamp.</p>`,
+      `<div class="prose">
+    <h2>What we collect</h2>
+    <p>Your name and email when you sign in; your company's sales records (customers, products, orders) and the policy documents your company adds; how many tool calls, searches, report years and imported rows your company uses each month; and, if your company pays, Stripe's customer and subscription ids. Card details go to Stripe and never reach us.</p>
+    <h2>Why</h2>
+    <p>Only to answer your requests in Claude or ChatGPT, keep each company's data apart, enforce your plan's limits, and bill your company. We never sell your data or use it to train AI models.</p>
+    <h2>Who processes it</h2>
+    <p>Cloudflare (hosting, sign-in data, and search by meaning on Workers AI), Neon (the sales database), and Stripe (payments). The chat app you connect from sees what Stockroom returns to it, under that app's own policy.</p>
+    <h2>How long we keep it</h2>
+    <p>For as long as your company has an account. Logs hold ids, not your records, and are kept for up to 30 days. A company admin can ask us to delete the company's data, and we do so within 30 days.</p>
+    <h2>Your choices</h2>
+    <p>Disconnect Stockroom in your chat app at any time. An admin can remove members, and removal takes effect on the next request. To see, correct or delete your data, contact support.</p>
+  </div>`,
+      `Questions: the support contact listed with Stockroom's directory entry. See also the <a href="/terms">terms of service</a>.`,
+    ),
+    script: "",
+  },
+  "/terms": {
+    title: "Terms of service | Stockroom",
+    body: card(
+      `<h1>Terms of service</h1><p class="lead">Draft, December 2026. Stockroom is a fictional company in the CCDV-F bootcamp.</p>`,
+      `<div class="prose">
+    <h2>The service</h2>
+    <p>Stockroom answers questions about your company's sales and helps record orders, from Claude or ChatGPT. Answers come from your company's own records; check important figures before you act on them.</p>
+    <h2>Accounts</h2>
+    <p>Each person signs in for themselves. A company admin decides who belongs to the company and what they may do, and is responsible for that choice.</p>
+    <h2>Plans and payment</h2>
+    <p>Free, Pro and Team plans have monthly limits per company, shown on the <a href="/plans">plans page</a>. Paid plans renew monthly through Stripe until cancelled; a cancelled plan stays until the end of the month already paid for. In this bootcamp Stripe runs in test mode and no real money moves.</p>
+    <h2>Fair use</h2>
+    <p>Don't try to reach another company's data, get round the limits, or put instructions for the assistant inside your records. We may suspend an account that does.</p>
+    <h2>Your data</h2>
+    <p>Your company's records stay yours. We handle them as the <a href="/privacy">privacy policy</a> says.</p>
+  </div>`,
+      "",
+    ),
+    script: "",
+  },
   "/sign-in": {
     title: "Sign in | Stockroom",
     body: card(

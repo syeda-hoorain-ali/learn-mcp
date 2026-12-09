@@ -18,6 +18,8 @@ const SCREENS = {
   report: "Report progress",
   draft: "Draft order",
   import: "Import",
+  plan: "Plan",
+  paid: "Paid plan",
   stalled: "Stalled import",
   cancelled: "Cancelled report",
   error: "An error",
@@ -166,6 +168,22 @@ const STAGES = [
 ];
 let checked = 0;
 
+// The plan screen, for a company on one plan with this much used.
+const LIMITS = { free: [300, 30, 2, 200], pro: [5000, 500, 20, 5000], team: [25000, 2500, 100, 50000] };
+const TITLES = ["Tool Calls", "Searches", "Report Years", "Imported Rows"];
+const NAMES = { free: ["Free", 0], pro: ["Pro", 29], team: ["Team", 99] };
+const planAt = (id, used, notices = []) =>
+  ok({
+    plan: { id, name: NAMES[id][0], price: NAMES[id][1] },
+    month: "2026-12",
+    resets_at: "2027-01-01T00:00:00.000Z",
+    is_admin: true,
+    can_upgrade: true,
+    meters: TITLES.map((label, i) => ({ meter: label, label, used: used[i], limit: LIMITS[id][i] })),
+    notices,
+    plans: Object.keys(LIMITS).map((p) => ({ id: p, name: NAMES[p][0], price: NAMES[p][1], limits: TITLES.map((label, i) => ({ label, limit: LIMITS[p][i] })) })),
+  });
+
 const CASES = {
   dashboard: ["dashboard", { period: "last_quarter" }, dashboard()],
   forecast: ["forecast", { months: 3 }, forecast],
@@ -176,6 +194,13 @@ const CASES = {
   chart: ["sales-chart", { group_by: "month" }, summary("month")],
   form: ["order-form", { customer: "corner", items: [{ product: "stapler", quantity: 3 }] }, ok({ customers, products, cut: false })],
   report: ["report-status", { from_year: 2026 }, ok({ run_id: "0f7c1f0e-0000-4000-8000-000000000014", year: 2026, to_year: null })],
+  plan: ["plan", {}, planAt("free", [275, 30, 1, 0], [
+    { meter: "Tool Calls", level: "low", text: "Only 25 tool calls left this month. Pro includes 5,000 tool calls a month." },
+    { meter: "Searches", level: "out", text: "Searches are used up until January 1. Pro includes 500 searches a month." },
+  ])],
+  paid: ["plan", {}, planAt("pro", [1830, 122, 19, 900], [
+    { meter: "Report Years", level: "low", text: "Only 1 report year left this month. Team includes 100 report years a month." },
+  ])],
   cancelled: ["report-status", {}, report("cancelled", "Ended without being published", "Cancelled at the user's request. Nothing was published.")],
   error: ["orders", {}, { isError: true, content: [{ type: "text", text: "Could not list the orders just now. Wait a few seconds, then try again." }] }],
 };

@@ -2,7 +2,7 @@
 // records what it was asked. db/test runs the real SQL.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createServer, tenantFrom } from "../src/server";
-import { callTool, rpc, someToken } from "./client";
+import { callConfirmed, callTool, rpc, someToken } from "./client";
 import dashboardPrompts from "../evals/dashboard.json";
 import prompts from "../evals/prompts.json";
 import { calls, companies, database, toolQueries, useFakeDatabase } from "./fake-database";
@@ -21,7 +21,7 @@ describe("server", () => {
   });
 });
 
-const WRITES = ["add_policy_document", "add_to_draft", "approve_report", "generate_sales_report", "start_sales_report", "bulk_import_orders", "clear_draft", "create_order", "invite_member", "remove_member", "submit_draft", "update_company_playbook", "update_company_settings"];
+const WRITES = ["add_policy_document", "add_to_draft", "approve_report", "generate_sales_report", "start_sales_report", "bulk_import_orders", "clear_draft", "create_order", "invite_member", "remove_member", "resume_import", "save_order_form", "submit_draft", "update_company_playbook", "update_company_settings", "upgrade_plan", "manage_subscription"];
 
 describe("the tools", () => {
   it("only the named tools write, and none accepts SQL, a company or a user", async () => {
@@ -41,6 +41,7 @@ describe("the tools", () => {
       "generate_sales_report",
       "get_company_settings",
       "get_import_status",
+      "get_my_plan",
       "get_report_status",
       "get_sales_forecast",
       "get_sales_review_guide",
@@ -50,14 +51,18 @@ describe("the tools", () => {
       "list_my_companies",
       "list_orders",
       "list_recent_events",
+      "manage_subscription",
       "open_order_form",
       "remove_member",
+      "resume_import",
+      "save_order_form",
       "search_sales_policy",
       "show_sales_dashboard",
       "start_sales_report",
       "submit_draft",
       "update_company_playbook",
       "update_company_settings",
+      "upgrade_plan",
       "view_draft",
     ]);
     for (const tool of result.tools) {
@@ -126,7 +131,7 @@ describe("the tools", () => {
     ["create_order", { customer: "A", items: [{ product: "B", quantity: 1 }] }],
   ])("keeps database details out of the answer when %s fails", async (name, args) => {
     database.error = new Error("password authentication failed for user app_connector");
-    const result = await callTool(name, args);
+    const result = await callConfirmed(name, args);
 
     expect(result.isError).toBe(true);
     expect(result.content[0]?.text).toMatch(/try(ing)? again/);
@@ -139,7 +144,7 @@ describe("the tools", () => {
 // that no longer exists.
 describe("the eval sets", () => {
   it.each([
-    ["prompts.json", prompts as EvalPrompt[], 30],
+    ["prompts.json", prompts as EvalPrompt[], 35],
     ["dashboard.json", dashboardPrompts as EvalPrompt[], 20],
   ])("%s names only real tools, and only screens those tools show", async (_file, set, size) => {
     const { result } = await rpc("tools/list");
@@ -158,6 +163,37 @@ describe("the eval sets", () => {
 
   it("keeps the wrong-reading cases, which name what a right and a wrong answer say", () => {
     expect((prompts as EvalPrompt[]).filter((p) => "reading" in p).length).toBeGreaterThanOrEqual(6);
+  });
+});
+
+describe("the server", () => {
+  it("introduces itself with Stockroom's name and logo", async () => {
+    const { result } = await rpc("server/discover");
+    const info = result._meta["io.modelcontextprotocol/serverInfo"];
+    expect(info.name).toBe("learn-mcp-step-20");
+    expect(info.title).toBe("Stockroom");
+    expect(info.icons.map((i: any) => i.mimeType)).toEqual(["image/svg+xml", "image/png"]);
+    for (const icon of info.icons) expect(icon.src).toMatch(/^data:image\//);
+  });
+});
+
+describe("saving an order", () => {
+  const order = { customer: "A", items: [{ product: "B", quantity: 1 }], idempotency_key: "key-12345678" };
+
+  it("asks the user first when the model calls create_order", async () => {
+    const result = await callTool("create_order", order);
+    expect(result.content[0]?.text).toContain("Nothing has been done yet");
+    expect(result.content[0]?.text).toContain("1 x B");
+    // Nothing reached the database before the user agreed.
+    expect(toolQueries()).toEqual([]);
+  });
+
+  it("offers the form's own save to the form only, not to the model", async () => {
+    const { result } = await rpc("tools/list");
+    const form = result.tools.find((t: any) => t.name === "save_order_form");
+    expect(form._meta.ui.visibility).toEqual(["app"]);
+    const model = result.tools.find((t: any) => t.name === "create_order");
+    expect(model._meta?.ui?.visibility).toBeUndefined();
   });
 });
 

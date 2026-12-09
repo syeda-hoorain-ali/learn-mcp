@@ -43,6 +43,13 @@ svg { width: 18px; height: 18px; flex: none; }
   border-radius: 14px; box-shadow: var(--shadow);
 }
 @media (max-width: 420px) { .card { padding: 24px 20px; } }
+.plans { width: 100%; border-collapse: collapse; margin: 8px 0 16px; font-variant-numeric: tabular-nums; }
+.plans th, .plans td { padding: 8px 6px; border-bottom: 1px solid var(--line); text-align: right; }
+.plans th:first-child { text-align: left; font-weight: 500; color: var(--soft); }
+.prose { text-align: left; }
+.prose h2 { margin: 18px 0 4px; font-size: 15px; }
+.prose p { margin: 0 0 8px; line-height: 1.55; }
+.plans small { color: var(--soft); font-weight: 400; }
 header { margin-bottom: 24px; }
 h1 { font-size: 20px; line-height: 1.35; font-weight: 650; letter-spacing: -.015em; }
 .lead { margin-top: 4px; color: var(--soft); font-size: 14px; }

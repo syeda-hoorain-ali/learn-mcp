@@ -12,6 +12,7 @@ import { appSupports, taskOf } from "../tasks/protocol";
 import type { Tenant } from "../tenant";
 import { WIDGETS } from "../widgets/uris";
 import { databaseError, forbidden, toolError } from "./results";
+import { confirmationFields } from "../security/confirm";
 
 const NOT_FOUND = "There is no report with that id that you can see.";
 const screen = { ui: { resourceUri: WIDGETS.reportStatus } };
@@ -40,6 +41,8 @@ export function registerReportTools(
         .strictObject({
           from_year: yearSchema.describe("The first calendar year, such as 2025."),
           to_year: yearSchema.optional().describe("The last year, only for a report over several years."),
+          // A report that uses a large share of the plan asks first (step 20).
+          ...confirmationFields,
         })
         .refine(({ from_year, to_year = from_year }) => to_year >= from_year && to_year - from_year < MAX_YEARS, {
           message: `to_year must be from_year or later, covering at most ${MAX_YEARS} years`,
@@ -84,7 +87,10 @@ export function registerReportTools(
       title: "Start a year-end sales report",
       description:
         "Start building the company's sales report for one calendar year, in an app without MCP Tasks. It answers at once with a run id and works in the background; follow it with get_report_status. A company admin must approve it before it is published. Calling it again for the same year while that report is still open returns the open one instead of starting another.",
-      inputSchema: z.strictObject({ year: yearSchema.describe("The calendar year to report on, such as 2025.") }),
+      inputSchema: z.strictObject({
+        year: yearSchema.describe("The calendar year to report on, such as 2025."),
+        ...confirmationFields,
+      }),
       outputSchema: startedSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       _meta: screen,
