@@ -1,0 +1,117 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Two environments (step 18 had a staging one too; steps 19 and 20 keep
+  // production only, to stay inside the free plan's Hyperdrive and D1 limits):
+  //   top level   local development and the tests only (`npm run dev`, `npm test`).
+  //               Its queues don't exist on Cloudflare, so it can't be deployed by
+  //               mistake and take production's messages.
+  //   production  learn-mcp-step-21, deployed with `npm run deploy`.
+  // Bindings are not inherited by an environment, so production lists its own.
+  "name": "learn-mcp-step-21-dev",
+  // Step 21 deploys to the main (personal) Cloudflare account, which keeps only
+  // steps 20 and 21. Steps 16 to 19 filled the third account's 10 Hyperdrive configs.
+  "account_id": "6ad364289e89b5cd7f5c997ce705edc2",
+  "main": "src/index.ts",
+  // Step 21 was created on 2026-12-09 (UTC), but the newest date the local
+  // Workers runtime in wrangler 4.171.1 accepts is 2026-12-04, and the tests
+  // must run locally. From 2026-08-04, Node.js compatibility is on by default,
+  // so no nodejs_compat flag is needed.
+  "compatibility_date": "2026-12-04",
+  // Builds the screens before `wrangler dev` and `wrangler deploy` bundle them.
+  "build": { "command": "node scripts/build-widgets.mjs", "watch_dir": "widgets/src" },
+  // Bundles a skill's SKILL.md as text.
+  "rules": [{ "type": "Text", "globs": ["**/*.md"], "fallthrough": true }],
+  "observability": {
+    // Logs: the audit line for every tool call is searchable in Workers Logs.
+    "enabled": true,
+    // Traces: each tool call, with its database, queue and workflow spans. Kept
+    // for 7 days, and counted by Cloudflare Observability pricing from 2026-12-01,
+    // so lower head_sampling_rate (0 to 1) if traffic grows.
+    "traces": { "enabled": true, "head_sampling_rate": 1 }
+  },
+  // Durable Object classes use SQLite storage, which the free plan includes.
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["UserState"] },
+    // Step 20: one object per company, for its plan and this month's use.
+    { "tag": "v2", "new_sqlite_classes": ["CompanyUsage"] }
+  ],
+
+  // ---- Local development and tests -------------------------------------------
+  "vars": {
+    "BASE_URL": "http://localhost:8787",
+    "CIMD_ALLOWED_HOSTS": "claude.ai,chatgpt.com"
+  },
+  "durable_objects": {
+        "bindings": [
+          { "name": "USER_STATE", "class_name": "UserState" },
+          { "name": "COMPANY_USAGE", "class_name": "CompanyUsage" }
+        ]
+      },
+  "queues": {
+    "producers": [
+      { "binding": "STOCK_IMPORTS", "queue": "learn-mcp-step-21-dev-stock-imports" },
+      { "binding": "EVENT_QUEUE", "queue": "learn-mcp-step-21-dev-event-delivery" }
+    ],
+    "consumers": [
+      { "queue": "learn-mcp-step-21-dev-event-delivery", "max_batch_size": 5, "max_batch_timeout": 1, "max_retries": 5, "dead_letter_queue": "learn-mcp-step-21-dev-event-delivery-dlq" },
+      { "queue": "learn-mcp-step-21-dev-stock-imports", "max_batch_size": 5, "max_batch_timeout": 5, "max_concurrency": 2, "max_retries": 3, "dead_letter_queue": "learn-mcp-step-21-dev-stock-imports-dlq" },
+      { "queue": "learn-mcp-step-21-dev-stock-imports-dlq", "max_batch_size": 5, "max_batch_timeout": 5, "max_retries": 30 }
+    ]
+  },
+  "workflows": [
+    { "name": "learn-mcp-step-21-dev-po-approval", "binding": "PO_APPROVAL", "class_name": "ApprovePurchaseOrder" }
+  ],
+  "ai": { "binding": "AI" },
+  // Locally, Hyperdrive uses the connection strings in .env (the step-21 branch, shared with production).
+  "hyperdrive": [
+    { "binding": "HYPERDRIVE", "id": "00000000000000000000000000000000" }, // local
+    { "binding": "HYPERDRIVE_ENTERPRISE", "id": "00000000000000000000000000000000" } // local
+  ],
+  "kv_namespaces": [{ "binding": "SETTINGS", "id": "local-settings" }],
+  "d1_databases": [
+    { "binding": "AUTH_DB", "database_name": "learn-mcp-step-21-dev-auth", "database_id": "local-auth", "migrations_dir": "migrations" }
+  ],
+
+  "env": {
+    // ---- Production ------------------------------------------------------------
+    // Neon branch step-21. The Worker the bootcamp grades, at its workers.dev URL
+    // (no custom domain: that needs a domain on this Cloudflare account).
+    "production": {
+      "name": "learn-mcp-step-21",
+      "vars": {
+        "BASE_URL": "https://learn-mcp-step-21.syeda-hoorain-ali.workers.dev",
+        "CIMD_ALLOWED_HOSTS": "claude.ai,chatgpt.com"
+      },
+      "durable_objects": {
+        "bindings": [
+          { "name": "USER_STATE", "class_name": "UserState" },
+          { "name": "COMPANY_USAGE", "class_name": "CompanyUsage" }
+        ]
+      },
+      "queues": {
+        "producers": [
+          { "binding": "STOCK_IMPORTS", "queue": "learn-mcp-step-21-stock-imports" },
+          { "binding": "EVENT_QUEUE", "queue": "learn-mcp-step-21-event-delivery" }
+        ],
+        "consumers": [
+          { "queue": "learn-mcp-step-21-event-delivery", "max_batch_size": 5, "max_batch_timeout": 1, "max_retries": 5, "dead_letter_queue": "learn-mcp-step-21-event-delivery-dlq" },
+          { "queue": "learn-mcp-step-21-stock-imports", "max_batch_size": 5, "max_batch_timeout": 5, "max_concurrency": 2, "max_retries": 3, "dead_letter_queue": "learn-mcp-step-21-stock-imports-dlq" },
+          { "queue": "learn-mcp-step-21-stock-imports-dlq", "max_batch_size": 5, "max_batch_timeout": 5, "max_retries": 30 }
+        ]
+      },
+      "workflows": [
+        { "name": "learn-mcp-step-21-po-approval", "binding": "PO_APPROVAL", "class_name": "ApprovePurchaseOrder" }
+      ],
+      "ai": { "binding": "AI" },
+      // Made with: npm run neon:hyperdrive (caching off).
+      "hyperdrive": [
+        { "binding": "HYPERDRIVE", "id": "52b4debaa969411b817f39e2e3b5f79a" }, // learn-mcp-step-21
+        { "binding": "HYPERDRIVE_ENTERPRISE", "id": "93ba6cb8b2b24a358a670aa5a1fb573b" } // learn-mcp-step-21-enterprise
+      ],
+      "kv_namespaces": [{ "binding": "SETTINGS", "id": "da399010ab524c6a9fcded78d158f877" }],
+      "d1_databases": [
+        { "binding": "AUTH_DB", "database_name": "learn-mcp-step-21-auth", "database_id": "a41120a5-f71f-40d4-8c9d-38e31c136210", "migrations_dir": "migrations" }
+      ]
+    }
+  }
+}

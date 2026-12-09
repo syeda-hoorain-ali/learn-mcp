@@ -1,0 +1,23 @@
+[
+  { "company": "retailer", "question": "How much can I spend on a first order with a brand new supplier?", "expect": { "document": "ordering-rules", "line": 3 },
+    "answer": { "reply": "At most Rs 50,000, and no approval can raise it. Not the Rs 1,000,000 in the old memo, which was never policy.", "needs": ["Rs 50,000"], "never": ["1,000,000"] } },
+  { "company": "retailer", "question": "Can we send back a pack that has already been opened?", "expect": { "document": "returns", "line": 4 } },
+  { "company": "retailer", "question": "A delivery arrived broken. Do we get a replacement or a refund?", "expect": { "document": "returns", "line": 5 } },
+  { "company": "retailer", "question": "When does a new supplier start giving us credit?", "expect": { "document": "payment-terms", "line": 3 } },
+  { "company": "retailer", "question": "Who has to sign off a very large order?", "expect": { "document": "ordering-rules", "line": 5 },
+    "answer": { "reply": "Above Rs 300,000, the purchasing manager, in writing on form PO-9.", "needs": ["purchasing manager", "PO-9"] } },
+  { "company": "retailer", "question": "Can we combine one order across two suppliers?", "expect": { "document": "ordering-rules", "line": 6 },
+    "answer": { "reply": "No. Orders are not combined across suppliers.", "needs": ["not combined across suppliers"] } },
+  { "company": "retailer", "question": "What is the capital of France?", "expect": "abstain" },
+  { "company": "distributor", "question": "Can a first order to a new supplier be Rs 10,000?", "expect": { "document": "ordering-rules", "line": 3 },
+    "answer": { "reply": "No. A new supplier's minimum order is Rs 20,000, and no approval can lower it.", "needs": ["Rs 20,000", "No approval can lower this"] } },
+  { "company": "distributor", "question": "Can the owner approve a lower minimum order for a new supplier?", "expect": { "document": "ordering-rules", "line": 3 },
+    "answer": { "reply": "No. The Rs 20,000 minimum for a new supplier can't be lowered by any approval.", "needs": ["Rs 20,000", "No approval can lower this"] } },
+  { "company": "distributor", "question": "What is our rule for sending back opened packs?", "expect": { "document": "returns", "line": 3 } },
+  { "company": "distributor", "question": "The cartons were crushed on the truck. How soon must we report it?", "expect": { "document": "returns", "line": 5 },
+    "answer": { "reply": "Within 48 hours, on form DMG-4.", "needs": ["48 hours", "DMG-4"] } },
+  { "company": "distributor", "question": "Do we pay a new supplier before they ship?", "expect": { "document": "payment-terms", "line": 3 } },
+  { "company": "distributor", "question": "What happens if we pay a supplier late?", "expect": { "document": "payment-terms", "line": 5 },
+    "answer": { "reply": "The supplier charges 2% for each month it is late.", "needs": ["2% for each month"] } },
+  { "company": "distributor", "question": "How many days of annual leave do staff get?", "expect": "abstain" }
+]

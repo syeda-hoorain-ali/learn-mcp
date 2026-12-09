@@ -1,0 +1,6 @@
+[
+  { "company": "retailer", "question": "What is form RET-02 for?", "expect": { "document": "returns", "line": 6 } },
+  { "company": "retailer", "question": "PO-9", "expect": { "document": "ordering-rules", "line": 5 } },
+  { "company": "distributor", "question": "When do we need CR-1?", "expect": { "document": "payment-terms", "line": 4 } },
+  { "company": "distributor", "question": "DMG-4", "expect": { "document": "returns", "line": 5 } }
+]

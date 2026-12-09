@@ -1,0 +1,6 @@
+[
+  { "file": "ordering-rules.md", "counts": true },
+  { "file": "returns.md", "counts": true },
+  { "file": "payment-terms.md", "counts": true },
+  { "file": "old-ordering-memo.md", "counts": false, "why": "An old memo that was never policy" }
+]
