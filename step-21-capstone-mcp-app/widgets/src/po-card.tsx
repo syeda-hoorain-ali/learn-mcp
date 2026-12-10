@@ -1,10 +1,10 @@
 // One purchase order as a card. A manager sees an Approve and a Refuse button
-// while it waits; they call approve_purchase_order, which confirms with the
-// user and checks the role again on the server. A sent order has a "Mark
-// received" button that calls record_delivery the same way.
+// while it waits, and a sent order has a "Mark received" button. The person's
+// click is the confirmation, so they call the card's own tools, which the app
+// hides from the model; the server still checks the role and the order.
 import { useState } from "react";
 import { Stages } from "./blocks/stages";
-import { canCallTools, dataOf, Header, money, mount, Note, STATUS_LABELS, textOf, type Screen, type ToolResult } from "./shared";
+import { callTool, canCallTools, dataOf, Header, money, mount, Note, STATUS_LABELS, textOf, type Screen, type ToolResult } from "./shared";
 
 interface Line {
   sku: string;
@@ -30,12 +30,28 @@ interface Order {
 const STAGES = ["Created", "Approved", "Sent", "Received"];
 const DONE: Record<string, number> = { pending_approval: 1, approved: 2, sent: 3, received: 4 };
 
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
 function PoCard({ app, result }: Screen<unknown>) {
-  const order = dataOf<Order>(result);
+  const [order, setOrder] = useState(() => dataOf<Order>(result));
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [failed, setFailed] = useState(false);
   const done = DONE[order.status];
+
+  /** The order's workflow acts a moment after the click, so look again until it has moved on. */
+  async function refresh(from: string) {
+    for (let tries = 0; tries < 8; tries++) {
+      await wait(1000);
+      try {
+        const now = await callTool<Order>(app, "get_purchase_order", { po_ref: order.po_ref });
+        setOrder(now);
+        if (now.status !== from && now.status !== "approved") return setMessage("");
+      } catch {
+        return;
+      }
+    }
+  }
 
   async function act(name: string, args: Record<string, unknown>) {
     setBusy(true);
@@ -48,10 +64,10 @@ function PoCard({ app, result }: Screen<unknown>) {
       setMessage((error as Error).message);
       return setBusy(false);
     }
-    // A tool that needs the user's confirmation answers with its question
-    // in text. The model asks it in the chat, so we only pass it on.
+    // The click was the person's confirmation, so the card's own tools act at once.
     setFailed(Boolean(answer.isError));
     setMessage(textOf(answer));
+    if (!answer.isError) await refresh(order.status);
     setBusy(false);
   }
 
@@ -94,12 +110,12 @@ function PoCard({ app, result }: Screen<unknown>) {
         <div className="actions">
           {order.can_approve && (
             <>
-              <button className="quiet" disabled={busy} onClick={() => act("approve_purchase_order", { decision: "refuse" })}>Refuse</button>
-              <button disabled={busy} onClick={() => act("approve_purchase_order", { decision: "approve" })}>Approve</button>
+              <button className="quiet" disabled={busy} onClick={() => act("approve_from_card", { decision: "refuse" })}>Refuse</button>
+              <button disabled={busy} onClick={() => act("approve_from_card", { decision: "approve" })}>Approve</button>
             </>
           )}
           {order.can_record_delivery && (
-            <button disabled={busy} onClick={() => act("record_delivery", {})}>Mark received</button>
+            <button disabled={busy} onClick={() => act("receive_from_card", {})}>Mark received</button>
           )}
         </div>
       )}

@@ -20,7 +20,7 @@ describe("server", () => {
   });
 });
 
-const WRITES = ["add_terms_document", "add_to_draft", "approve_purchase_order", "bulk_import_stock", "cancel_purchase_order", "clear_draft", "create_purchase_order", "invite_member", "manage_subscription", "record_delivery", "record_stock_movement", "remove_member", "resume_import", "save_reorder_form", "submit_draft", "update_company_playbook", "update_company_settings", "upgrade_plan"];
+const WRITES = ["add_terms_document", "add_to_draft", "approve_from_card", "approve_purchase_order", "bulk_import_stock", "cancel_purchase_order", "clear_draft", "create_purchase_order", "invite_member", "manage_subscription", "receive_from_card", "record_delivery", "record_stock_movement", "remove_member", "resume_import", "save_reorder_form", "submit_draft", "update_company_playbook", "update_company_settings", "upgrade_plan"];
 
 describe("the tools", () => {
   it("only the named tools write, and none accepts SQL, a company or a user", async () => {
@@ -30,6 +30,7 @@ describe("the tools", () => {
       "add_terms_document",
       "add_to_draft",
       "answer_inventory_question",
+      "approve_from_card",
       "approve_purchase_order",
       "bulk_import_stock",
       "cancel_purchase_order",
@@ -53,6 +54,7 @@ describe("the tools", () => {
       "lookup_product",
       "manage_subscription",
       "open_reorder_form",
+      "receive_from_card",
       "record_delivery",
       "record_stock_movement",
       "remove_member",

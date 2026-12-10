@@ -104,6 +104,8 @@ describe("every write tool", () => {
     ["bulk_import_stock", { csv: "x" }],
     ["approve_purchase_order", { po_ref: "PO-1003" }],
     ["record_delivery", { po_ref: "PO-1002" }],
+    ["approve_from_card", { po_ref: "PO-1003", decision: "approve" }],
+    ["receive_from_card", { po_ref: "PO-1002" }],
     ["cancel_purchase_order", { po_ref: "PO-1003" }],
     ["record_stock_movement", { sku: "A4-REAM", quantity: 1, reason: "adjustment" }],
     ["update_company_settings", { currency: "USD" }],

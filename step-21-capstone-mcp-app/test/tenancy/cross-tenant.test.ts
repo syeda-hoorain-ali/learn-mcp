@@ -117,6 +117,8 @@ describe("a tool argument that names another company", { timeout: 30_000 }, () =
     ["approve_purchase_order", { po_ref: "PO-1003" }],
     ["cancel_purchase_order", { po_ref: "PO-1003" }],
     ["record_delivery", { po_ref: "PO-1002" }],
+    ["approve_from_card", { po_ref: "PO-1003", decision: "approve" }],
+    ["receive_from_card", { po_ref: "PO-1002" }],
     ["update_company_settings", { currency: "USD" }],
     ["invite_member", { email: "someone@example.com" }],
     ["remove_member", { email: "someone@example.com" }],
@@ -478,6 +480,7 @@ describe("a company's life", { timeout: 30_000 }, () => {
       ["invite_member", { email: thief.email }],
       ["remove_member", { email: corp.owner.email }],
       ["list_company_members", {}],
+      ["approve_from_card", { po_ref: "PO-1003", decision: "approve" }],
     ] as const) {
       const refused = await callTool(name, args, token);
       expect(refused.content[0]?.text, name).toContain("403");

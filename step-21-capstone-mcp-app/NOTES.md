@@ -4,7 +4,9 @@
 
 **Project defence video:** https://youtu.be/HcF10WHLLHs
 
-> Status: deployed on 2026-12-09. Results below are what was actually run. The screenshots are saved. CLIENT.md was done with a simulated client (a Claude agent), and says so. The defence video is recorded (link above). The demo video is still to do.
+**Client demo video:** https://youtu.be/E21nSrfRx6I
+
+> Status: deployed on 2026-12-09. Results below are what was actually run. The screenshots are saved. CLIENT.md was done with a simulated client (a Claude agent), and says so. The defence video and the client demo video are recorded (links above).
 
 ## In my words
 
@@ -106,7 +108,7 @@ flowchart LR
 
 | Check | Result (2026-12-09) |
 | --- | --- |
-| `npm test`, Workers runtime | 294 passed (20 files) |
+| `npm test`, Workers runtime | 296 passed (20 files) |
 | `npm test`, Postgres | 121 passed (6 files), including the retrieval question set and the isolation tests |
 | `npm run check:architecture` | 5 rules, no crossings |
 | `npm run neon:check` | All safety rules hold on both databases |
@@ -142,14 +144,16 @@ The retrieval question set (14 questions) runs inside the Postgres tests, with t
 
 ## Demo script (3 minutes)
 
-1. "What is low on stock?" The stock table, status column, search and chips.
-2. "Show our inventory dashboard." KPIs and the two charts.
-3. "Start a purchase order to Karachi Paper Mills for 20 reams of A4" (draft over a few messages), then confirm. The order card appears, waiting for approval.
-4. As a manager: Approve on the card. As staff: the same button is refused.
-5. "Mark it received." Stock goes up.
-6. "What do Karachi Paper Mills' terms say about returns?" An answer citing document and line; a question they don't cover is declined.
-7. "What plan are we on?" The plan screen and limits reset date.
-8. Show a second company's login seeing none of this.
+About 2 min 40 s: a title slide and the client's problem, eight scenes recorded in the live app, then a diagram of how it works and the price. Before recording, the approval amount is set to Rs 50,000 (the client's own limit).
+
+1. "What is low on stock?" The stock table, lowest first, with search and chips.
+2. "Show our inventory dashboard." The KPIs and the two charts.
+3. "Start a purchase order to Karachi Paper Mills for 100 reams of A4", then confirm. At Rs 88,000 it is over the limit, so the order card waits for approval.
+4. As the manager: Approve on the card. (Staff are refused; there is no staff login in the demo, so this is said, and the tests show it.)
+5. "The A4 from Karachi Paper Mills arrived. Mark it received." The A4 stock goes up by 100.
+6. "Cartons arrived crushed. How soon must we report it?" 48 hours, form DMG-4, citing document and line. A question the terms don't cover is declined.
+7. "What Stockroom plan are we on?" The plan screen, usage and reset date.
+8. In ChatGPT, as the second company: "Show our purchase orders." Its own list, without the A4 order.
 
 ## Price
 

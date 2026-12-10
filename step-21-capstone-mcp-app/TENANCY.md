@@ -80,7 +80,7 @@ This server has tools, eight screens served as `ui://` resources and two skills 
 
 ## Test results
 
-All 294 Workers-runtime tests and 121 Postgres tests passed on 2026-12-09 (`npm test` runs both). The cross-company suite in `test/tenancy/` signs users in to the real Worker, with three in-memory Postgres databases: Alpha and Beta on the shared tier and Corp on the enterprise tier. Each company has a supplier, product, stock movement and purchase order no other company may see.
+All 296 Workers-runtime tests and 121 Postgres tests passed on 2026-12-09 (`npm test` runs both). The cross-company suite in `test/tenancy/` signs users in to the real Worker, with three in-memory Postgres databases: Alpha and Beta on the shared tier and Corp on the enterprise tier. Each company has a supplier, product, stock movement and purchase order no other company may see.
 
 | Attempt | Result |
 | --- | --- |

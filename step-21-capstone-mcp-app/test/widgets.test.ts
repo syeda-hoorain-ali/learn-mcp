@@ -15,6 +15,8 @@ const LINKS = {
   open_reorder_form: WIDGETS.reorderForm,
   // The form's own save, hidden from the model.
   save_reorder_form: WIDGETS.reorderForm,
+  approve_from_card: WIDGETS.poCard,
+  receive_from_card: WIDGETS.poCard,
   show_inventory_dashboard: WIDGETS.dashboard,
   view_draft: WIDGETS.draft,
   get_import_status: WIDGETS.importStatus,

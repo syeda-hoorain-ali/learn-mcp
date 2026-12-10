@@ -156,6 +156,8 @@ const importAt = (status, saved, failed, not_written) =>
   });
 const IMPORT_STAGES = [importAt("running", 25, 1, 14), importAt("finished", 38, 2, 0)];
 let imported = 0;
+// What the last button on the order card did, for the card shown after it.
+let after = null;
 
 // The plan screen, for a company on one plan with this much used.
 const LIMITS = { free: [300, 30, 10, 200], pro: [5000, 500, 200, 5000], team: [25000, 2500, 1000, 50000] };
@@ -207,9 +209,12 @@ bridge.oncalltool = async ({ name, arguments: args }) => {
   log(`tool called: ${name} ${JSON.stringify(args)}`);
   if (name === "list_purchase_orders") return args.cursor ? page(1045, 3, null) : page(1050, 5, null);
   if (name === "get_import_status") return IMPORT_STAGES[Math.min(imported++, IMPORT_STAGES.length - 1)];
-  if (name === "approve_purchase_order" || name === "record_delivery") {
-    return { content: [{ type: "text", text: "Nothing has been done yet. Ask the user to confirm in the chat." }] };
+  // The card's buttons act at once; the card then looks the order up again.
+  if (name === "approve_from_card" || name === "receive_from_card") {
+    after = name === "receive_from_card" ? "received" : args.decision === "refuse" ? "refused" : "sent";
+    return { content: [{ type: "text", text: `Done. ${args.po_ref} updates in a moment.` }] };
   }
+  if (name === "get_purchase_order") return card(after ?? "pending_approval", false, after === "sent");
   return saved(args);
 };
 bridge.onupdatemodelcontext = async (params) => (log(`model told: ${params.content[0].text}`), {});

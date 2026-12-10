@@ -97,6 +97,66 @@ export function registerApprovalTools(
     },
   );
 
+  // The card's buttons. The manager pressed Approve, Refuse or Mark received on
+  // the card itself, so the click is their confirmation and they aren't asked
+  // again. The app hides these from the model, which uses the tools above and
+  // confirms first. The role and the order's state are checked here as always,
+  // and the workflow checks the person again when it acts.
+  registerAppTool(
+    server,
+    "approve_from_card",
+    {
+      title: "Approve or refuse from the order card",
+      _meta: { ui: { resourceUri: WIDGETS.poCard, visibility: ["app"] } },
+      description: "Used only by the purchase-order card's Approve and Refuse buttons. Models use approve_purchase_order instead.",
+      inputSchema: z.strictObject({ po_ref: poRef, decision: z.enum(["approve", "refuse"]) }),
+      outputSchema: answered,
+      annotations: writes,
+    },
+    async ({ po_ref, decision }) => {
+      if (role !== "admin") return forbidden("approve or refuse a purchase order");
+      try {
+        const found = await find(po_ref);
+        if (!found) return toolError(`No purchase order is numbered ${po_ref.toUpperCase()}.`);
+        const { order } = found;
+        if (order.status !== "pending_approval") {
+          return toolError(`${order.po_ref} is ${order.status.replaceAll("_", " ")}, not waiting for approval. Nothing changed.`);
+        }
+        await approvals.answer(order, decision === "approve");
+        return reply(order.po_ref, decision, "pending_approval", `${decision === "approve" ? "Approved" : "Refused"}. ${order.po_ref} updates in a moment.`);
+      } catch (error) {
+        return databaseError("pass on your answer", error, { orgId });
+      }
+    },
+  );
+
+  registerAppTool(
+    server,
+    "receive_from_card",
+    {
+      title: "Mark received from the order card",
+      _meta: { ui: { resourceUri: WIDGETS.poCard, visibility: ["app"] } },
+      description: "Used only by the purchase-order card's Mark received button, for everything still to come. Models use record_delivery instead.",
+      inputSchema: z.strictObject({ po_ref: poRef }),
+      outputSchema: answered,
+      annotations: writes,
+    },
+    async ({ po_ref }) => {
+      try {
+        const found = await find(po_ref);
+        if (!found) return toolError(`No purchase order is numbered ${po_ref.toUpperCase()}.`);
+        const { order } = found;
+        if (order.status !== "sent") {
+          return toolError(`${order.po_ref} is ${order.status.replaceAll("_", " ")}. Only a sent order can have a delivery recorded.`);
+        }
+        await approvals.deliver(order);
+        return reply(order.po_ref, "delivery", "sent", `Received. The stock for ${order.po_ref} updates in a moment.`);
+      } catch (error) {
+        return databaseError("record the delivery", error, { orgId });
+      }
+    },
+  );
+
   server.registerTool(
     "record_delivery",
     {
